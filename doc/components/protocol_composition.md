@@ -16,14 +16,63 @@ another protocol when no existing shell fits. The APIs are available from
 
 The payload's algorithm stays in the domain core. An ingress attachment
 translates acceptance into core actions; an egress attachment translates core
-offers and consumption into the output protocol. Reuse existing storage,
-arbitration, and arithmetic rather than duplicating an algorithm for each
-protocol pair.
+offers and consumption into the output protocol. Reuse existing components
+for storage, arbitration, and arithmetic rather than creating a different
+algorithm for every protocol pair.
 
 Use caller-owned interfaces to connect neighboring modules. Internally
 registered clones belong to the child and do not replace the caller's
-connection points. Capabilities describe a particular implementation, not a
-universal protocol or a proof that the composition is loop-free.
+connection points. Typed requests and bindings preserve payload shape and
+hierarchy ownership; capabilities describe a particular implementation, not
+a universal protocol or a proof that the full composition is loop-free.
+`PolicyMuxCore` checks every declared input schema against every other one;
+an equal-width packed input is allowed but does not make incompatible declared
+inputs interchangeable. Its selected output preserves the first input schema.
+
+The virtual-output-queue and counted-speedup switches compare all routed
+input payloads or lanes pairwise, then check each output against each input.
+Independent outputs may use different declared schemas when their sources are
+packed. `DependencyTracker` checks
+the loaded operand against all wakeups, and `ReadyValidMultiIssueQueue`
+checks operations and each operand position against the corresponding issue
+and wakeup payloads. Equal-width packed `Logic` can bridge a declared schema,
+but cannot make two incompatible declared schemas compatible.
+`ReadyValidHammingEccAdapter` and `ReadyValidReedSolomonEccAdapter` likewise
+check their input and corrected-output payloads; the encoded codeword and
+fault mask remain packed bits.
+
+Tagged replay buffers and rewindable order windows retain typed payloads in
+storage and distinguish their layouts in generated definitions. Load/store
+selection checks metadata and field geometry within each selection set. Its
+independent allocation, load-issue, and store-drain outputs may each bridge
+an explicitly packed request to a different declared metadata schema.
+`ByteMaskedStoreForwarder` distinguishes candidate-array layouts in generated
+definition names. With ROHD 0.7.4, its generated RTL may contain nested
+part-selects of array fields that Icarus cannot elaborate; functional
+simulation alone does not establish RTL support for this component.
+Tagged metadata and lifecycle tables compare write payloads pairwise, while
+independent allocation and retirement lanes check their corresponding
+endpoints. Tag translators check request and response schemas separately; each
+custom response-completion predicate requires a distinct stable
+`responseCompletionName` for its generated definition.
+Resource classifiers check request payload schemas while permitting explicit
+packed bridges. Precise commit gates and compressed retirement selectors
+preserve and identify their metadata schemas; generational observation
+bridges distinguish their individual tag and generation layouts.
+Recovery participant status clones validate their constituent field schemas,
+and acknowledgment boundary definitions distinguish participant layouts.
+`MemoryFrontBuffer` validates raw response and downstream payload schemas,
+retaining typed values through its storage and selection logic.
+Tagged-state and miss-status tables preserve their declared payloads across
+flop or synchronous-memory storage. `MemoryPortArbiter` preserves each
+response endpoint's schema when routing packed memory data.
+
+`ReadyValidMetadataAdapter` and `ReadyValidBufferedMetadataAdapter` validate
+the transformed payload against the output schema, allowing an equal-width
+packed bridge. Supply a stable `transformName` that is a valid SystemVerilog
+identifier and uniquely identifies the transform's behavior and output schema;
+distinct transforms require distinct names to avoid generated-definition
+collisions. The buffered adapter retains the transformed bits while stalled.
 
 To choose a boundary for an entire pipeline, see
 [Building a Dataflow Pipeline](dataflow.md). For an operation with several

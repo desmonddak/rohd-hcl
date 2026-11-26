@@ -55,6 +55,8 @@ document additional constraints. These internal helpers are for HCL component
 implementation, not public application imports. For scalar constants passed
 into generic constructors, explicitly select `Logic` when a mutable port is
 required, for example `Fifo<Logic>`.
+See [payload schemas and typed boundaries](./components/payload_schemas.md) for
+the compatibility and packed-bridge rules used by HCL.
 
 Signals with semantic formats beyond their layout can implement ROHD's
 `PayloadShapeMetadata`. Its identifier must be stable, domain-specific, and
@@ -191,20 +193,18 @@ bindings with `HardwareCoreFunctor`, then add one typed directional attachment
 per boundary. Each attachment owns its protocol handshake or accounting and maps
 it to the core actions; it also publishes `DirectionalAttachmentCapabilities` so
 composition behavior is explicit. Do not introduce a universal protocol
-interface or duplicate a core for each protocol pair. Synchronous and
-ready/valid attachments use the FIFO core; other protocols can use the same
+interface or duplicate a core for each protocol pair. Synchronous, ready/valid,
+and credit boundaries share the same
 [core-and-attachment pattern](./components/protocol_composition.md).
 
-Every documented, synthesizable public `Module` should have a `Configurator`
-under `lib/src/component_config/components/` and an entry in
-`lib/src/component_config/components/component_registry.dart`. Update an
-existing configurator whenever its component gains a user-selectable elaboration
-parameter. Expose compile-time choices as `ConfigKnob`s and runtime-selectable
-controls as generated named `Logic` inputs. Pure `LogicStructure`/`Interface`
-APIs, callback-only implementation primitives, and simulation-only models do not
-require configurators. The registry drives both the configuration app and
-documentation netlist generation. Override each configurator's `category` and
-`subcategory` to match the source directory.
+For the repository integration checklist, including whether and how to expose
+a component in Confapp, see
+[Adding a New Component](../CONTRIBUTING.md#adding-a-new-component).
+A configurator is not required to generate a development schematic.
+When exposing configurable components, use `ConfigKnob`s for compile-time
+choices and named `Logic` inputs for runtime controls.
+Pure `LogicStructure`/`Interface` APIs, callback-only implementation primitives,
+and simulation-only models do not require configurators.
 
 Complete the Confapp source-asset, generated-view, and regression-test work
 described in [the Confapp README](../confapp/README.md). Application setup and

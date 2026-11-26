@@ -4,10 +4,10 @@
 // axi5_enums.dart
 // Enumerations for signal interpretation on AXI5.
 //
-// 2025 August
+// 2025 December 19
 // Author: Josh Kimmel <joshua1.kimmel@intel.com>
 
-/// Helper to enumerate the encodings of the xBURST signal.
+/// Encodings for the AXI5 burst field.
 enum Axi5BurstField {
   /// Address remains constants.
   fixed(0x0),
@@ -26,6 +26,7 @@ enum Axi5BurstField {
 }
 
 /// Helper to enumerate the encodings of the xSIZE signal.
+/// {@category Interfaces}
 enum Axi5SizeField {
   /// 1 byte.
   bit8(0x0),
@@ -126,6 +127,7 @@ enum Axi5SizeField {
 }
 
 /// Helper to enumerate the one hot encodings of the AxPROT signal.
+/// {@category Interfaces}
 enum Axi5ProtField {
   /// Transaction to be performed in privileged mode (1) or non-privileged (0).
   privileged(0x1),
@@ -143,6 +145,7 @@ enum Axi5ProtField {
 }
 
 /// Helper to enumerate the one hot encodings of the AxCACHE signal.
+/// {@category Interfaces}
 enum Axi5CacheField {
   /// Transaction can be buffered.
   bufferable(0x1),
@@ -163,6 +166,7 @@ enum Axi5CacheField {
 }
 
 /// Helper to enumerate the encodings of the xRESP signal.
+/// {@category Interfaces}
 enum Axi5RespField {
   /// Expected result.
   okay(0x0),
@@ -203,6 +207,7 @@ enum Axi5RespField {
 }
 
 /// Helper to enumerate the encodings of the AxMMUSECSID signal.
+/// {@category Interfaces}
 enum Axi5MmuSecSidField {
   /// Non-secure address space.
   nonSecure(0x0),
@@ -221,6 +226,7 @@ enum Axi5MmuSecSidField {
 
 /// Helper to enumerate the encodings of the AxMMUFLOW signal.
 /// See A13.6.1-A13.6.4 for flow descriptions.
+/// {@category Interfaces}
 enum Axi5MmuFlowField {
   /// The SMMU Stall flow can be used.
   stall(0x0),

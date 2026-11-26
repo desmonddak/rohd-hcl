@@ -3,10 +3,15 @@
 These synthesizable modules provide common unsigned and signed operations.
 Import them from `package:rohd_hcl/rohd_hcl.dart`.
 
+## Width and signedness ownership
+
 ROHD owns fundamental signal/value width, signedness, simulation, and backend
 semantics; these HCL components provide explicit hardware policies without
 changing ROHD `+` or `*`. ROHD's `>>` is arithmetic and `>>>` is logical.
 Use explicit extension and narrowing when a datapath needs a different width.
+
+These components do not silently truncate connections. For API adoption and
+compatibility rules, see [component design and ownership](../../CONTRIBUTING.md#component-design-and-ownership).
 
 ## Accumulator
 

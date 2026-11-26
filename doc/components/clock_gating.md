@@ -132,5 +132,6 @@ clock; it is not a generated-clock or clock-domain crossing primitive.
 Prefer an enable when work should occur less frequently in the same domain.
 An actual divided clock requires a technology-appropriate implementation and
 generated-clock timing constraints; `ClockDivider` does not provide either.
-For real crossings, see
+These components use ordinary ROHD clock signals rather than introducing a
+clock/domain type system. For real crossings, see
 [synchronizer limitations and asynchronous FIFOs](async_fifo.md#synchronizer-module).

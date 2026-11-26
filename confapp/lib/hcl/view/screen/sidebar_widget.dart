@@ -4,7 +4,8 @@
 // sidebar_widget.dart
 // The sidebar widget
 //
-// 2023 December
+// 2023 December 6
+// Author: Max Korbel <max.korbel@intel.com>
 
 import 'package:confapp/hcl/cubit/component_cubit.dart';
 import 'package:confapp/hcl/view/screen/dock_lock_icon.dart';

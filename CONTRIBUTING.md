@@ -444,15 +444,20 @@ not by the branch or PR that introduced them. Start with the
 [component guide and index](doc/README.md) and reuse, extend, or compose an
 existing component when it already supplies the needed behavior.
 
-* Keep synthesizable hardware, simulation-only models, and verification
-  helpers clearly identified. Components should be reusable and configurable
-  where useful, with tests and documentation for timing and restrictions.
-* Keep domain algorithms and state in their functional category. Separate
-  protocol-neutral cores from transport handshakes, buffering, and accounting;
-  see [protocol composition](doc/components/protocol_composition.md).
-* ROHD owns fundamental signal/value operations, simulation, and backend
-  generation. HCL owns configurable components and their behavioral models;
-  ROHD-VF owns reusable verification infrastructure.
+* Synthesizable hardware components should be `Module`s that generate
+  SystemVerilog. Keep simulation-only models and verification helpers clearly
+  identified as such.
+* Components should be general, reusable, and configurable where useful.
+  Prefer the simplest implementation first and breadth of reusable operations
+  before additional variants of one operation.
+* Test the behavior and document selection criteria, timing, interfaces,
+  restrictions, and examples. Use extensions where they improve usability
+  without duplicating an existing operation.
+* Put domain state and algorithms with their functional category. A domain
+  engine does not move to flow control merely because it exposes a ready/valid
+  interface. Keep protocol-neutral cores separate from transport handshakes,
+  buffering, and accounting; reuse the core for additional protocol boundaries.
+  See [protocol composition](doc/components/protocol_composition.md).
 * Name memory configuration consistently: `entryCount` for addressable
   entries (`depth` only for FIFOs, shift registers and other queues),
   `addrWidth` and `dataWidth` for widths, `...Ports` for port lists such as
@@ -464,16 +469,36 @@ existing component when it already supplies the needed behavior.
   `checkBackendMiter` in `test/memory/backend_miter_utils.dart` to compare it
   with the RTL in Dart, Icarus and a two-state SystemC hierarchy, as in
   `test/memory/model_replaceability_miter_test.dart`.
-* Preserve existing arithmetic and interface behavior when adopting upstream
-  primitives. Define width, signedness, X/Z, reset, and compatibility semantics
-  and test relevant reference and generated-RTL behavior. Moving an HCL
-  operation upstream requires a compatibility review and migration plan.
+
+Use the following library boundaries when evaluating a new capability:
+
+| Library | Responsibility |
+| --- | --- |
+| ROHD | Fundamental signal/value operations, width and signedness semantics, simulation, and backend generation |
+| ROHD-HCL | Reusable configurable hardware, arithmetic policies, topology choices, CDC components, and component-specific behavioral models |
+| ROHD-VF | Testbench agents, monitors, checkers, scoreboards, and reusable verification utilities |
+
+Preserve existing arithmetic and interface behavior when adopting new upstream
+primitives. Agree on width, signedness, X/Z, reset, and compatibility semantics
+before implementing an API gap; validate the simulator and generated backend
+behavior. Test rounding, saturation, signed boundaries, and discarded bits for
+numeric changes. Use plain vectors for small combinational operators and reuse
+VF infrastructure for stateful or transaction-oriented tests.
+
+Do not casually move HCL extensions into ROHD: importing both libraries must
+remain unambiguous, and any promotion needs an explicit migration plan.
+Encoders, popcount, rotate networks, prefix scans, and mux topologies remain HCL
+design choices. Upstream ROHD must not depend on HCL or VF.
 
 #### Adding a New Component
 
-Check existing components and open issues first. The
-[component authoring guide](doc/Component.md) covers construction, testing,
-and integration requirements.
+Check existing components and open issues before proposing another implementation.
+The [component authoring guide](doc/Component.md) covers typed ports,
+construction, and testing; follow the integration checklist below.
+For AI-assisted development, the
+[ROHD-HCL component skill](.github/skills/rohd-hcl-components/SKILL.md)
+summarizes these practices; the contributor and component guides remain
+authoritative.
 
 You can generate a schematic netlist from a module while developing it; a
 `Configurator` is not required. Create a small runner such as
@@ -512,6 +537,7 @@ components as examples.
 1. Create the dart code for constructing the module in the matching
    `lib/src/<category>/<subcategory>/` directory (see the source layout in
    [doc/README.md](doc/README.md)) and export it from that subcategory's barrel.
+   Keep the owning category and public package barrel connected.
 1. Create unit tests in `test/<category>/`, matching the component's
    `lib/src/<category>/` family. When a category grows beyond roughly six direct
    test files, split them into `test/<category>/<subcategory>/` directories
@@ -526,8 +552,8 @@ components as examples.
       `confapp/lib/hcl/module_source_assets.dart` and run
       `dart confapp/tool/generate_confapp_assets.dart`.
 1. Add or update the permanent topic documentation under `doc/components/` and
-   link it from [doc/README.md](doc/README.md). Update the root README when
-   introducing a new category.
+   link it from [doc/README.md](doc/README.md). Update the root
+   [README.md](README.md#component-families) when introducing a new category.
 1. Add user-visible changes and compatibility notes to the Unreleased section
    of [CHANGELOG.md](CHANGELOG.md).
 1. Track planned deprecations and removals, including their replacements
@@ -545,6 +571,22 @@ with `tool/gh_actions/install_opencadsuite.sh`. Then run
 
 The `confapp/` directory contains the source code for the Flutter configuration
 app, if you would like to run that locally.
+
+#### Documentation and development plans
+
+The root README supplies the outline; `doc/README.md` and its linked topic
+guides supply lasting usage documentation. Keep architecture selection,
+interfaces, timing, examples, and limitations there rather than only in a PR
+description or branch plan. Contributor workflow belongs here and in the
+[component authoring guide](doc/Component.md).
+
+While a multi-PR effort is active, maintain its family assignment and dependency
+inventory in [the development plans](doc/families/README.md). Those records are
+development coordination, not the public documentation hierarchy. Do not make
+users follow a PR plan to learn an API. Before merging or retiring a plan,
+move its durable guidance into the relevant topic docs, retain links from the
+README index, and leave only delivery scope or historical checkpoints in the
+plan. Other temporary planning directories may follow the same lifecycle.
 
 ### Creating a New Package
 

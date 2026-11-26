@@ -8,7 +8,12 @@ An `SpiMonitor` is also included, which implements the standard `Monitor` and pr
 
 Finally, a `SpiChecker` monitors an `SpiInterface` for a subset of the rules commonly used in SPI implementations. Errors are flagged using the `severe` log messages, as is standard for errors in ROHD-VF.
 
-The unit tests in `spi_bfm_test.dart`, which have a main and sub communicating with each other, are a good example for setting up the SPI BFM. The unit test in `spi_gaskets_test` also have good example of the SPI BFM interacting with their corresponding hardware components.
+The unit tests in
+[`test/spi/spi_bfm_test.dart`](../../test/spi/spi_bfm_test.dart), which have a
+main and sub communicating with each other, are a good example for setting up
+the SPI BFM. The tests in
+[`test/spi/spi_gaskets_test.dart`](../../test/spi/spi_gaskets_test.dart) also
+show the SPI BFM interacting with the corresponding hardware components.
 
 ## Unsupported features
 

@@ -4,6 +4,14 @@ The following components complement the [count](count.md), [find](find.md), and
 [rotate](rotate.md) modules. They are exported by
 `package:rohd_hcl/rohd_hcl.dart`.
 
+## Ownership boundary
+
+ROHD owns fundamental `Logic` and `LogicValue` operations. HCL retains
+topology- or policy-sensitive components such as popcount, priority encoding,
+rotate networks, prefix scans, and muxes. Select an existing generator before
+adding another topology. Contributor-side compatibility and promotion rules
+are in [CONTRIBUTING.md](../../CONTRIBUTING.md#component-design-and-ownership).
+
 ## Bitwise Population Count
 
 `XorPopcount(a, b)` counts differing bit positions and `XnorPopcount(a, b)`

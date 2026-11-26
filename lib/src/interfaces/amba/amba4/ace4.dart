@@ -78,10 +78,10 @@ class Ace4ArChannelInterface extends Axi4BaseArChannelInterface
   /// Copy constructor.
   @override
   Ace4ArChannelInterface clone() => Ace4ArChannelInterface(
-      idWidth: idWidth,
+      idWidth: idWidth, // TODO(kimmeljo): split??
       addrWidth: addrWidth,
       lenWidth: lenWidth,
-      userWidth: userWidth,
+      userWidth: userWidth, // TODO(kimmeljo): split??
       useLock: useLock,
       domainWidth: domainWidth,
       useBar: useBar,

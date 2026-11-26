@@ -113,8 +113,8 @@ of one, no stallability, and no flush support. Align the operand channels
 before this boundary; they are not independently queued or paired later.
 
 Only consume results when the product channel is valid. If the consumer may
-stall, provide sufficient storage and admission control. See
-[protocol composition](protocol_composition.md#choosing-a-boundary).
+stall, choose a backpressured wrapper or explicitly provide sufficient storage
+and admission control. See [protocol composition](protocol_composition.md#choosing-a-boundary).
 
 ## Credit Carry-Save Multiplier
 
