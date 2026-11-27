@@ -1,3 +1,8 @@
 # Local workspace membership is excluded from the published package.
 workspace:
   - confapp
+
+# LOCAL ONLY: develop against the ROHD validation worktree. Drop before proposing.
+dependency_overrides:
+  rohd:
+    path: ../../../rohd.worktrees/validation
