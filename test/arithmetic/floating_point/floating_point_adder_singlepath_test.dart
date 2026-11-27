@@ -15,6 +15,8 @@ import 'package:rohd/rohd.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
+import '../sampled_operands.dart';
+
 void main() {
   tearDown(() async {
     await Simulator.reset();
@@ -330,7 +332,11 @@ void main() {
 ''');
   });
 
-  test('FP: simple adder truncating exhaustive', () {
+  // The Lean checks in test/formal/hcl prove the single-path adder for
+  // every pair of operands at the formats of the four tests named
+  // "boundary operands" in this file, so they simulate the smallest and
+  // largest exponents and mantissas and those either side of the top bit.
+  test('FP: simple adder truncating boundary operands', () {
     const exponentWidth = 3;
     const mantissaWidth = 3;
     FloatingPoint fpConstructor() => FloatingPoint(
@@ -345,13 +351,13 @@ void main() {
         roundingMode: FloatingPointRoundingMode.truncate);
 
     for (final subtract in [1, 0]) {
-      final expLimit = pow(2, exponentWidth);
-      final mantLimit = pow(2, mantissaWidth);
-      for (var e1 = 0; e1 < expLimit; e1++) {
-        for (var m1 = 0; m1 < mantLimit; m1++) {
+      final exponents = sampledOperands(exponentWidth);
+      final mantissas = sampledOperands(mantissaWidth);
+      for (final e1 in exponents) {
+        for (final m1 in mantissas) {
           final fv1 = fpvPopulator().ofInts(e1, m1);
-          for (var e2 = 0; e2 < expLimit; e2++) {
-            for (var m2 = 0; m2 < mantLimit; m2++) {
+          for (final e2 in exponents) {
+            for (final m2 in mantissas) {
               final fv2 = fpvPopulator().ofInts(e2, m2, sign: subtract == 1);
               fp1.put(fv1.value);
               fp2.put(fv2.value);
@@ -377,7 +383,7 @@ void main() {
     }
   });
 
-  test('FP: simple adder rounding exhaustive', () {
+  test('FP: simple adder rounding boundary operands', () {
     const exponentWidth = 3;
     const mantissaWidth = 3;
     FloatingPoint fpConstructor() => FloatingPoint(
@@ -390,13 +396,13 @@ void main() {
     final adder = FloatingPointAdderSinglePath(fp1, fp2);
 
     for (final subtract in [1, 0]) {
-      final expLimit = pow(2, exponentWidth);
-      final mantLimit = pow(2, mantissaWidth);
-      for (var e1 = 0; e1 < expLimit; e1++) {
-        for (var m1 = 0; m1 < mantLimit; m1++) {
+      final exponents = sampledOperands(exponentWidth);
+      final mantissas = sampledOperands(mantissaWidth);
+      for (final e1 in exponents) {
+        for (final m1 in mantissas) {
           final fv1 = fpvPopulator().ofInts(e1, m1);
-          for (var e2 = 0; e2 < expLimit; e2++) {
-            for (var m2 = 0; m2 < mantLimit; m2++) {
+          for (final e2 in exponents) {
+            for (final m2 in mantissas) {
               final fv2 = fpvPopulator().ofInts(e2, m2, sign: subtract == 1);
               fp1.put(fv1.value);
               fp2.put(fv2.value);
@@ -781,7 +787,7 @@ void main() {
 ''');
   });
 
-  test('FP: simple adder widening mantissa exhaustive', () {
+  test('FP: simple adder widening mantissa boundary operands', () {
     const exponentWidth = 3;
     const mantissaWidth = 3;
     FloatingPoint fpConstructor() => FloatingPoint(
@@ -798,13 +804,13 @@ void main() {
       final adder = FloatingPointAdderSinglePath(fp1, fp2, outSum: fpOut);
 
       for (final subtract in [1, 0]) {
-        final expLimit = pow(2, exponentWidth);
-        final mantLimit = pow(2, mantissaWidth);
-        for (var e1 = 0; e1 < expLimit; e1++) {
-          for (var m1 = 0; m1 < mantLimit; m1++) {
+        final exponents = sampledOperands(exponentWidth);
+        final mantissas = sampledOperands(mantissaWidth);
+        for (final e1 in exponents) {
+          for (final m1 in mantissas) {
             final fv1 = fpvPopulator().ofInts(e1, m1);
-            for (var e2 = 0; e2 < expLimit; e2++) {
-              for (var m2 = 0; m2 < mantLimit; m2++) {
+            for (final e2 in exponents) {
+              for (final m2 in mantissas) {
                 final fv2 = fpvPopulator().ofInts(e2, m2, sign: subtract == 1);
                 fp1.put(fv1.value);
                 fp2.put(fv2.value);
@@ -908,7 +914,8 @@ void main() {
     expect(computed, equals(expected));
   });
 
-  test('FP: single-path adder E2M3 exhaustive in every rounding mode', () {
+  test('FP: single-path adder E2M3 boundary operands in every rounding mode',
+      () {
     // With a 2-bit exponent and a 3-bit mantissa the small significand is
     // 4 bits wide. That width is a power of two and the exponent difference
     // is only 2 bits wide, so the sticky-bit window needs one more bit than
@@ -919,7 +926,12 @@ void main() {
         exponentWidth: exponentWidth, mantissaWidth: mantissaWidth);
     String bits(FloatingPointValue v) =>
         '${v.sign.bitString}${v.exponent.bitString}${v.mantissa.bitString}';
-    const limit = 1 << (1 + exponentWidth + mantissaWidth);
+    // Both signs and every exponent, with the boundary mantissas.
+    final encodings = [
+      for (var high = 0; high < 1 << (1 + exponentWidth); high++)
+        for (final mantissa in sampledOperands(mantissaWidth))
+          (high << mantissaWidth) | mantissa
+    ];
 
     for (final mode in FloatingPointRoundingMode.values) {
       final fp1 = FloatingPoint(
@@ -929,9 +941,9 @@ void main() {
       fp1.put(0);
       fp2.put(0);
       final adder = FloatingPointAdderSinglePath(fp1, fp2, roundingMode: mode);
-      for (var i = 0; i < limit; i++) {
+      for (final i in encodings) {
         final fv1 = fpvPopulator().ofLogicValue(LogicValue.ofInt(i, 6));
-        for (var j = 0; j < limit; j++) {
+        for (final j in encodings) {
           final fv2 = fpvPopulator().ofLogicValue(LogicValue.ofInt(j, 6));
           fp1.put(fv1.value);
           fp2.put(fv2.value);

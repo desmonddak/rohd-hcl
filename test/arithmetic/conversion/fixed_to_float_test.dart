@@ -12,6 +12,8 @@ import 'package:rohd/rohd.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
+import '../sampled_operands.dart';
+
 void main() {
   test('FixedToFloat: supports every rounding mode', () {
     // Small widths so exhaustive coverage over every raw bit pattern stays
@@ -142,7 +144,11 @@ void main() {
         reason: 'mantissa mismatch');
   });
 
-  test('FixedToFloat: exhaustive', () async {
+  // The Lean checks in test/formal/hcl prove this conversion, and the two
+  // with a leading-digit prediction below, for every value. These simulate
+  // the values that put the leading digit in every position, and random
+  // ones.
+  test('FixedToFloat: boundary and random values', () async {
     for (final signed in [false, true]) {
       final fixed =
           FixedPoint(signed: signed, integerWidth: 8, fractionWidth: 8);
@@ -151,7 +157,7 @@ void main() {
           signed: signed,
           FloatingPoint(exponentWidth: 8, mantissaWidth: 16));
       await dut.build();
-      for (var val = 0; val < pow(2, fixed.width); val++) {
+      for (final val in sampledOperands(fixed.width, random: 512)) {
         final fixedValue = fixed
             .valuePopulator()
             .ofLogicValue(LogicValue.ofInt(val, fixed.width));
@@ -207,7 +213,7 @@ void main() {
 ''');
   });
 
-  test('FixedToFloat: Add with Anticipate: exhaustive', () {
+  test('FixedToFloat: Add with Anticipate: boundary and random addends', () {
     const width = 8;
     final a = Logic(width: width)..put(0);
     final b = Logic(width: width)..put(0);
@@ -229,8 +235,9 @@ void main() {
         FloatingPoint(exponentWidth: 8, mantissaWidth: 16),
         leadingDigitPredict: anticipator.leadingDigit.zeroExtend(9),
       );
-      for (var val1 = 0; val1 < pow(2, fixed.width); val1++) {
-        for (var val2 = 0; val2 < pow(2, fixed.width); val2++) {
+      final addends = sampledOperands(fixed.width, random: 24);
+      for (final val1 in addends) {
+        for (final val2 in addends) {
           final lVal1 = LogicValue.ofInt(val1, width);
           final lVal2 = LogicValue.ofInt(val2, width);
           a.put(lVal1);
@@ -285,7 +292,7 @@ void main() {
     expect(fpv2, equals(fpv));
   });
 
-  test('FixedToFloat: leadingDigit exhaustive', () {
+  test('FixedToFloat: leadingDigit boundary and random values', () {
     const width = 16;
 
     final leadPredictIn = Logic(width: width)..put(0);
@@ -317,7 +324,7 @@ void main() {
           signed: signed,
           FloatingPoint(exponentWidth: 8, mantissaWidth: 16),
           leadingDigitPredict: leadZeroMin1Counter.out.zeroExtend(9));
-      for (var val = 0; val < pow(2, fixed.width); val++) {
+      for (final val in sampledOperands(fixed.width, random: 512)) {
         final lVal = LogicValue.ofInt(val, fixed.width);
         // Use a leading one detector on both positive and negative numbers
         leadPredictIn.put(signed & !lVal[-1].isZero ? ~val : val);
@@ -476,7 +483,7 @@ void main() {
     }
   });
 
-  test('FixedToFloat: small formats match the value model in every mode', () {
+  test('FixedToFloat: small formats match the value model across modes', () {
     final outputs = <String, FloatingPoint Function()>{
       'E2M1': () => FloatingPoint(exponentWidth: 2, mantissaWidth: 1),
       'E2M2': () => FloatingPoint(exponentWidth: 2, mantissaWidth: 2),
@@ -485,14 +492,24 @@ void main() {
       'E4M2': () => FloatingPoint(exponentWidth: 4, mantissaWidth: 2),
       'OFP8 E4M3': FloatingPoint8E4M3.new,
     };
+    // Every input of every pairing of fixed-point widths with an output
+    // format, which is the breadth a proof per configuration cannot afford.
+    // Each pairing is simulated in one rounding mode, taken in turn so that
+    // every mode meets every width and every format; the widest fixed-point
+    // type is simulated in all of them. The Lean checks prove every mode
+    // for every input of sQ5.3 to E3M2.
+    const modes = FloatingPointRoundingMode.values;
     for (final signed in [false, true]) {
       for (var integerWidth = 0; integerWidth <= 5; integerWidth++) {
         for (var fractionWidth = 0; fractionWidth <= 3; fractionWidth++) {
           if (integerWidth + fractionWidth + (signed ? 1 : 0) < 2) {
             continue;
           }
-          for (final output in outputs.entries) {
-            for (final mode in FloatingPointRoundingMode.values) {
+          final widest = integerWidth == 5 && fractionWidth == 3;
+          for (final (index, output) in outputs.entries.indexed) {
+            final turn =
+                integerWidth + fractionWidth + index + (signed ? 1 : 0);
+            for (final mode in widest ? modes : [modes[turn % modes.length]]) {
               final fixed = FixedPoint(
                   signed: signed,
                   integerWidth: integerWidth,

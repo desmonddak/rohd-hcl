@@ -13,6 +13,8 @@ import 'package:rohd/rohd.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
+import '../sampled_operands.dart';
+
 void checkCompoundAdder(CompoundAdder adder, LogicValue av, LogicValue bv) {
   final aB = av.toBigInt();
   final bB = bv.toBigInt();
@@ -27,18 +29,24 @@ void checkCompoundAdder(CompoundAdder adder, LogicValue av, LogicValue bv) {
   expect(adder.sumP1.value.toBigInt(), equals(aB + bB + BigInt.one));
 }
 
-void testExhaustive(int n, CompoundAdder Function(Logic a, Logic b) fn) {
+/// Checks the sum and the sum plus one on every pair of operands up to four
+/// bits, and on boundary and random operands above that: the Lean checks in
+/// test/formal/hcl prove these adders for every pair.
+void testOperands(int n, CompoundAdder Function(Logic a, Logic b) fn) {
   final a = Logic(name: 'a', width: n);
   final b = Logic(name: 'b', width: n);
 
   final mod = fn(a, b);
+  final operands = n <= 4
+      ? [for (var value = 0; value < (1 << n); value++) value]
+      : sampledOperands(n, random: 16);
   test(
-      'exhaustive: '
+      '${n <= 4 ? 'exhaustive' : 'sampled'}: '
       '${fn.call(a, b).definitionName}', () async {
     await mod.build();
 
-    for (var aa = 0; aa < (1 << n); ++aa) {
-      for (var bb = 0; bb < (1 << n); ++bb) {
+    for (final aa in operands) {
+      for (final bb in operands) {
         final av = LogicValue.of(BigInt.from(aa), width: n);
         final bv = LogicValue.of(BigInt.from(bb), width: n);
         checkCompoundAdder(mod, av, bv);
@@ -65,14 +73,14 @@ void main() {
   tearDown(() async {
     await Simulator.reset();
   });
-  group('exhaustive', () {
-    testExhaustive(4, TrivialCompoundAdder.new);
-    testExhaustive(
+  group('operands', () {
+    testOperands(4, TrivialCompoundAdder.new);
+    testOperands(
         8,
         (a, b) => CarrySelectCompoundAdder(a, b,
             widthGen:
                 CarrySelectCompoundAdder.splitSelectAdderAlgorithmNBit(4)));
-    testExhaustive(
+    testOperands(
         8,
         (a, b) => CarrySelectCompoundAdder(a, b,
             adderGen: OnesComplementAdder.new,
@@ -238,10 +246,13 @@ void main() {
     }
   });
 
-  test('CarrySelectOnesComplementCompoundAdder: exhaustive ', () {
+  test('CarrySelectOnesComplementCompoundAdder: sampled operands', () {
+    // Every configuration here, on boundary and random operands. The Lean
+    // checks prove the subtracting configuration for every pair.
     const width = 6;
     final a = Logic(width: width);
     final b = Logic(width: width);
+    final operands = sampledOperands(width, random: 8);
 
     for (final useLogic in [null, Const(0), Const(1)]) {
       for (final subtract in (useLogic == null) ? [false, true] : [false]) {
@@ -259,8 +270,8 @@ void main() {
                 CarrySelectCompoundAdder.splitSelectAdderAlgorithmNBit(4));
         final refAdder = OnesComplementAdder(a, b,
             generateEndAroundCarry: true, subtract: subtractConfig);
-        for (var ai = 0; ai < pow(2, width); ai++) {
-          for (var bi = 0; bi < pow(2, width); bi++) {
+        for (final ai in operands) {
+          for (final bi in operands) {
             final av = LogicValue.ofInt(ai, width);
             final bv = LogicValue.ofInt(bi, width);
             a.put(av);

@@ -13,6 +13,8 @@ import 'package:rohd/rohd.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
+import '../sampled_operands.dart';
+
 const _roundingModeRandomIterations = 40;
 const _rPathRandomIterations = 50;
 const _wideRandomIterations = 30;
@@ -130,9 +132,10 @@ void main() {
             a.put(aValue);
             for (final bSign in [false, true]) {
               for (final bExponent in representativeExponents) {
-                for (var bMantissa = 0;
-                    bMantissa < 1 << mantissaWidth;
-                    bMantissa++) {
+                // The Lean checks in test/formal/hcl prove this format for
+                // every pair of operands in every mode, so the second
+                // operand takes the smallest and largest mantissas.
+                for (final bMantissa in [0, (1 << mantissaWidth) - 1]) {
                   final bValue = b
                       .valuePopulator()
                       .ofInts(bExponent, bMantissa, sign: bSign);
@@ -189,9 +192,15 @@ void main() {
         final b = FloatingPoint(
             exponentWidth: exponentWidth, mantissaWidth: mantissaWidth);
         final adder = FloatingPointAdderDualPath(a, b, roundingMode: mode);
-        for (var largeExponent = 1;
-            largeExponent <= largestExponent;
-            largeExponent++) {
+        // The Lean checks in test/formal/hcl prove both formats for every
+        // pair of operands in every mode, so the large operand takes the
+        // exponents at each end and in the middle rather than all of them.
+        for (final largeExponent in {
+          1,
+          2,
+          largestExponent ~/ 2,
+          largestExponent
+        }) {
           for (final largeSign in [false, true]) {
             final large = populator().ofInts(largeExponent, 0, sign: largeSign);
             for (var smallExponent = 0;
@@ -278,15 +287,18 @@ void main() {
 
       final largestExponent = fpvPopulator().bias + fpvPopulator().maxExponent;
 
-      final largestMantissa = pow(2, mantissaWidth).toInt() - 1;
+      // Every pair of exponents the N path handles, with the boundary
+      // mantissas: the Lean checks in test/formal/hcl prove this format
+      // for every pair of operands.
+      final mantissas = sampledOperands(mantissaWidth);
       for (var e1 = 0; e1 <= largestExponent; e1++) {
         for (var e2 = 0; e2 <= largestExponent; e2++) {
           for (final sign1 in [false, true]) {
             for (final sign2 in [false, true]) {
               if ((sign1 ^ sign2) && (e1 - e2).abs() < 2) {
-                for (var m1 = 0; m1 <= largestMantissa; m1++) {
+                for (final m1 in mantissas) {
                   final fv1 = fpvPopulator().ofInts(e1, m1, sign: sign1);
-                  for (var m2 = 0; m2 <= largestMantissa; m2++) {
+                  for (final m2 in mantissas) {
                     final fv2 = fpvPopulator().ofInts(e2, m2, sign: sign2);
 
                     fp1.put(fv1);
@@ -308,8 +320,10 @@ void main() {
   group('FP: dual-path adder R path tests', () {
     const exponentWidth = 3;
     const mantissaWidth = 3;
-    final expLimit = pow(2, exponentWidth).toInt();
-    final mantLimit = pow(2, mantissaWidth).toInt();
+    // Boundary exponents and mantissas: the Lean checks in test/formal/hcl
+    // prove this format for every pair of operands.
+    final exponents = sampledOperands(exponentWidth);
+    final mantissas = sampledOperands(mantissaWidth);
 
     FloatingPoint fpConstructor() => FloatingPoint(
         exponentWidth: exponentWidth, mantissaWidth: mantissaWidth);
@@ -349,19 +363,19 @@ void main() {
       await Simulator.endSimulation();
     });
 
-    test('FP: dual-path adder R path exhaustive', () {
+    test('FP: dual-path adder R path boundary operands', () {
       fp1.put(0);
       fp2.put(0);
       final adder = FloatingPointAdderDualPath(fp1, fp2);
 
-      for (var e1 = 0; e1 < expLimit; e1++) {
-        for (var e2 = 0; e2 < expLimit; e2++) {
+      for (final e1 in exponents) {
+        for (final e2 in exponents) {
           for (final sign1 in [false, true]) {
             for (final sign2 in [false, true]) {
               if ((sign1 == sign2) || (e1 - e2).abs() >= 2) {
-                for (var m1 = 0; m1 < mantLimit; m1++) {
+                for (final m1 in mantissas) {
                   final fv1 = fpvPopulator().ofInts(e1, m1, sign: sign1);
-                  for (var m2 = 0; m2 < mantLimit; m2++) {
+                  for (final m2 in mantissas) {
                     final fv2 = fpvPopulator().ofInts(e2, m2, sign: sign2);
 
                     fp1.put(fv1);

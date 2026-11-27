@@ -475,7 +475,8 @@ void main() {
   // that limit rather than exhaustively covering every exponent width.
   //
   // Every input of every pairing of source format with narrower output
-  // widths.
+  // widths: the breadth of configurations that a proof for each cannot
+  // afford. The Lean checks in test/formal/hcl prove a few of them.
   test('FloatToFixed: exhaustive round-trip fp->smallerfx fpv->xpv', () {
     for (var sEW = 2; sEW < 5; sEW++) {
       for (var sMW = 2; sMW < 6; sMW++) {
