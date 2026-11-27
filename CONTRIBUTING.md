@@ -84,6 +84,28 @@ CI and the development-container setup install these dependencies. Set
 backends, as CI does. A failure compiling or running a generated design with
 an available tool is still a test failure.
 
+Lean 4 checks of generated models are likewise optional locally: tests using
+`LeanChecks` or `expectLeanProofs` skip when `lake` is not found on `PATH`, in
+`~/.elan/bin`, or at `ROHD_LAKE`, and `ROHD_REQUIRE_LEAN=1` makes that a
+failure. Await them, and call `closeLeanSession` from `tearDownAll` in a test
+file that uses them. They come from `package:rohd/lean.dart`: ROHD provides
+the translator, the Lean `Rohd` library, the running Lean process and the
+record of checks, and ROHD-HCL adds its specifications in `lean/RohdHcl` and
+its component proofs in `test/formal/hcl`. Checks that have passed are
+recorded for each user under `~/.cache/rohd/lean` (or `ROHD_LEAN_CACHE`) and
+not repeated until they change; delete that directory to make them all
+again. Install `elan` with `tool/gh_actions/install_lean.sh`. ROHD decides
+the version of Lean: the first Lean check writes `lean/lean-toolchain` and
+the Lake project for ROHD's library under `.dart_tool/rohd_lean`, so run a
+Lean test before opening `lean/` in an editor. See
+[formal verification](doc/formal_verification.md).
+
+When a component is proved for every input in `test/formal/hcl`, simulate
+that configuration on the operands from `sampledOperands`
+(`test/arithmetic/sampled_operands.dart`) rather than on every input, and
+spend simulation on what the proof does not cover: other configurations,
+clocked behavior, and other simulators.
+
 Compiling for the native backends is most of what their tests cost, so use
 the helpers that share that work rather than calling the tools directly.
 `checkVerilatorVector` in `test/verilator_test_utils.dart` builds the model
@@ -106,11 +128,11 @@ compilation budget, matching the existing CSR checks, rather than the default
 simulation is fast. These checks report native generation, compilation, and
 execution phases on failure; this does not change the global test timeout.
 
-The **Native Backends** workflow reports separate **SystemC Checks** and
-**Verilator Checks** on pull requests, pushes to `main`, and manual runs.
-It selects test files using the SystemC availability guards or the Verilator
-warning-check helper and runs them with two concurrent suites to limit native
-compiler contention. These checks supplement, rather than replace, the full
+The **Native Backends** workflow reports separate **SystemC Checks**,
+**Verilator Checks**, and **Lean Checks** on pull requests, pushes to `main`,
+and manual runs. It selects test files using the SystemC availability guards,
+the Verilator warning-check helper, or the Lean proof helper and runs them with
+two concurrent suites to limit native compiler contention. These checks supplement, rather than replace, the full
 root suite in the General workflow and the main-branch coverage workflow.
 `tool/gh_actions/run_tests.sh` accepts test-runner arguments for focused CI runs;
 without arguments it still runs the full root suite and requires both backends.

@@ -1,0 +1,666 @@
+# Formal Verification with Lean 4
+
+ROHD-HCL can emit an executable [Lean 4](https://lean-lang.org/) model of any
+built ROHD `Module` and prove properties about it that hold for *every* input
+and state, not just the vectors a simulation happens to try. The models are
+produced by `LeanSynthesizer`, a ROHD `Synthesizer`, and collected per top
+module by `LeanModel`. This is an experimental flow; the API may change.
+
+## Why
+
+Small building blocks can be validated exhaustively at minimum width. Two
+things remain out of reach of simulation:
+
+- **Composition.** The state space of a pipeline or buffer chain built from
+  verified blocks is the product of its parts, and the properties that matter
+  (exact latency, no lost or duplicated beats, correct backpressure) belong to
+  the composition, not to any leaf.
+- **Parameters.** Sweeping every legal width is a sweep over instances. A
+  model whose payload width is a variable is proved once for all of them.
+
+## Layers
+
+The flow is built in two layers. The foundation is part of ROHD; paths in
+its row are in the ROHD package.
+
+| Layer | Dart | Lean | Tests |
+| --- | --- | --- | --- |
+| ROHD | `LeanSynthesizer` and `LeanModel` from `rohd.dart`; the test support in `package:rohd/lean.dart` | `lean/Rohd/` | `test/formal/` |
+| ROHD-HCL | (uses the ROHD layer) | `lean/RohdHcl/` | `test/formal/hcl/` |
+
+ROHD's Lean library ships as sources inside the `rohd` package. Lake builds
+a library beside its project file, so it is not built where it is
+installed: `lean/lakefile.toml` here requires a package `rohd` at
+`../.dart_tool/rohd_lean/rohd`, a small Lake project that ROHD's test
+support writes, naming the installed sources. It also writes
+`lean/lean-toolchain`, so that ROHD decides the version of Lean.
+
+## What is generated
+
+Every signal becomes a two-state `BitVec`. For each hierarchical module
+definition there is one Lean module, placed under `lean/<library>/Gen/` (`Rohd` by
+default; HCL tests use `LeanSynthesizer(library: 'RohdHcl')`):
+
+- **Combinational** modules become a function from inputs to an `Out`
+  structure: `def RippleCarryAdder_W4 (a b : BitVec 4) (carryIn : BitVec 1) :
+  RippleCarryAdder_W4.Out`. Sub-modules are calls to their own definitions, so
+  the Lean hierarchy mirrors the ROHD hierarchy, with child instances named as
+  ROHD names them.
+- **Sequential** modules (containing a `FlipFlop` or `Sequential` anywhere
+  beneath them) become a transition system: a `State` structure whose fields
+  are named after the signals they drive (`s.count`, `s.currentState`), a
+  `cycle` function returning the current `Out` and the next `State`, and
+  derived `out`, `step`, `moore`, `init`, `run`, and `runState` helpers.
+  `moore` gives the outputs that depend only on the state, which is how a
+  parent reads a child's registered outputs without needing the child's
+  current-cycle inputs; input-dependent (Mealy) outputs are read through
+  `cycle`.
+
+Gates, `Mux`, `BusSubset`, `Concat`, `FlipFlop`, `Combinational`, and
+`Sequential` are inlined into the enclosing definition. `If`/`Case`/`CaseZ`
+blocks are lowered to nested `if … then … else` by evaluating each assigned
+signal on demand, so a block may read a signal it assigned earlier (as
+`Combinational.ssa` and `Pipeline` do) and sees its final value.
+
+Non-top definitions are content-addressed (`FullAdder_W1_5c0e…`), so the
+same sub-component generated under different tops shares one definition and
+any lemmas proved about it. Top definitions keep their ROHD definition name
+unless `LeanModel(name: …)` overrides it; keep them unique within a library.
+
+A model can be written two ways. `LeanModel.files` is one module per
+definition, each importing its children: the form to keep, or to build a
+library of proved components from. `LeanModel.bundle` is one file that
+checks one or more models and stands alone: the definitions the models
+share, each once, and then each check in a namespace of its own with the
+top definition of its model. The tests write neither. They add the same
+text to a Lean process that stays running; see
+[A running Lean process and a record of checks](#a-running-lean-process-and-a-record-of-checks).
+
+The hand-written library is divided by what has to be loaded. Definitions
+import only `Rohd.Core`, which holds the few definitions that models refer
+to and itself imports nothing. Checks import `Rohd.Prelude` for the lemmas
+and the co-simulation tables; `bv_decide` is built into Lean and needs no
+more. `Rohd.Tactics` holds `bv1_cases` and `#kernel_checked`, which are
+written against Lean's elaborator and take half a second to load, and is
+imported only by checks that use them.
+
+A structure with more than `LeanSynthesizer.maxExtensionalFields` fields is
+given neither an `ext` lemma nor decidable equality, which Lean generates in
+time that grows faster than the square of the field count (seconds for the
+64 outputs of a prefix tree): statements about such a structure are made
+field by field. A submodule none of whose outputs is used has no definition
+in the model.
+
+A shift by a signal is emitted as `Rohd.shl`, `Rohd.shr`, or `Rohd.sar`,
+which limit the amount to the width shifted. The result is the same, and
+the model stays cheap to evaluate when the amount is a wide bus holding a
+huge value. The proof tactics rewrite them to the core operators.
+
+### Modeling limits
+
+- Two-state by default: `X`/`Z` are not representable. A constant with `X`
+  bits is an error unless `LeanSynthesizer(invalidConstantsAsZero: true)` is
+  used; properties must then not depend on that value.
+  [Four-state models](#four-state-models) represent `X` and `Z`.
+- A register with an asynchronous reset reads as its reset value for as long
+  as the reset is asserted, so its outputs depend on the reset within the
+  cycle. The reset value must be constant; a signal is rejected.
+- Each `Sequential` is assumed to have one clock (more are rejected). Clock
+  inputs are carried but unused.
+- Division and modulo by zero follow Lean `BitVec` semantics, and a
+  `Combinational` receiver left unassigned on some path evaluates to zero
+  there; ROHD reports `X` in both cases.
+- A `unique` or `priority` case is modeled as a plain case: the first
+  matching item is taken, as in a SystemVerilog simulation. ROHD reports `X`
+  when two items of a `unique` case match, and when no item of either kind
+  matches and there is no default; the tests check that those are exactly
+  the inputs on which it does.
+- `LogicNet`, inOut ports, and modules whose behavior exists only as
+  SystemVerilog text are rejected, as are combinational loops. Feeding an
+  output of a child back into one of its inputs is not a loop when that
+  output does not depend on that input (a counter around an asynchronously
+  reset register, for example): the output is then evaluated from just the
+  inputs it depends on.
+
+## Coverage of ROHD
+
+Two independent things are established for every ROHD construct the
+synthesizer accepts, and the tests fail if either is missing for any of them.
+
+**The model agrees with ROHD.** A proof about a model says nothing about the
+hardware unless the model means what ROHD means, so `LeanModel` generates Lean
+`#guard` checks from ROHD's own evaluation:
+
+- `exhaustiveGuards()` drives every input combination of a combinational
+  module and compares every output.
+- `sampledGuards()` does the same for modules too wide to exhaust, using
+  every combination of boundary values (zero, one, all ones, the sign bit,
+  and values either side of 2^32 and 2^64) followed by random vectors.
+- `depositState()`, `beginTransition()`, and `endTransition()` force a
+  sequential module into each state in turn, so that *every* combination of
+  state and input is simulated for one clock edge and compared, outputs and
+  next state both, with one `cycle` of the model.
+- `recordVector()` / `vectorGuards()` replay a simulated trace of a sequential
+  module cycle by cycle from `init`, covering multi-cycle behavior.
+
+Outputs that ROHD reports as `X` are not compared, so a model is checked
+wherever ROHD's two-state behavior is defined. The gate test also checks
+where that is: an output is `X` for a division or modulo by zero and for an
+index beyond the width, and for no other input.
+
+**The generated SystemVerilog agrees too.** The same recorded vectors are
+replayed through the SystemVerilog ROHD emits for the module, simulated by
+Icarus Verilog, so the model, ROHD's simulator, and the artifact that becomes
+hardware are compared on identical stimulus. State cannot be deposited into
+that simulation, so for sequential designs `leanTransitionTour` uses the
+exhaustive transition table to drive a path, starting at reset, through
+every transition the design can then make, and that path is replayed.
+
+**The model has its intended meaning.** `lean/Rohd/Spec/Gates.lean` states the
+elementary meaning of every operator the synthesizer emits, for all widths:
+each bit of a bitwise gate is the Boolean function of the operand bits;
+arithmetic is the natural-number operation modulo `2 ^ w`; the carry is set
+exactly when the sum does not fit; comparisons are unsigned; shifts multiply
+or divide by a power of two; reductions quantify over the bits. These lemmas
+are proved once and depend only on Lean's standard axioms. The gates whose
+operation is the same at every width are modeled with a symbolic width (see
+[One proof for every width](#one-proof-for-every-width)), so each of their
+theorems is stated and proved once, for all widths, and the tests check that
+every width built produces that same definition.
+
+| ROHD construct | Agrees with ROHD and its SystemVerilog | Proved |
+| --- | --- | --- |
+| Gates that are the same at every width: `NotGate`, `And2Gate`, `Or2Gate`, `Xor2Gate`, `AndUnary`, `OrUnary`, `Add` (sum and carry), `Subtract`, `Multiply`, `Divide`, `Modulo`, `Power`, the six comparisons, `LShift`, `RShift`, `ARShift` (by signal and constant amounts), `Mux` | One definition, compared exhaustively at widths 1, 2, and 4 and on boundary and random values at 63, 64, 65, and 128; shifts also by 200-bit amounts and by constants far beyond the width | A theorem for every output, for all widths at once |
+| Gates whose structure depends on the width: `XorUnary`, `IndexGate`, `BusSubset`, `Concat`, `ReplicationOp`, `Passthrough` | Exhaustively at small widths; on boundary and random values across the 64-bit boundary | A theorem for every output at each width built |
+| Derived `Logic` operations: slices and reversal, `split`, `packed`, `assignSubset`, `zeroExtend`, `signExtend`, `pad`, `abs`, `replicate`, `withSet`, `isIn`, `selectFrom` and `selectIndex`, constant operands | Exhaustively; wiring across the 64-bit boundary on sampled values | A theorem for every output |
+| `Combinational`: `If`/`ElseIf`/`Else`, nesting, `Case` (plain, `unique`, `priority`), `CaseZ`, `cases`, groups, read-after-write, `ssa` | Exhaustively | Specification of every output |
+| `FlipFlop`: enable, reset, constant and signal reset values, asynchronous reset; structured | Every transition; random traces | Next-state equations; an asynchronous reset shows at once |
+| `Sequential`: simultaneous updates, reset values, asynchronous reset, self-reference, structure assignment, `incr`/`decr`/`mulAssign`/`divAssign`, single assignment, falling edge | Every transition; random traces | Next-state equations |
+| `FiniteStateMachine`, with setup actions and an asynchronous reset | Every transition from a defined state; random traces | Every transition; legality of the state for runs of any length |
+| `Pipeline`, with stalls, reset values, and an asynchronous reset, and `ReadyValidPipeline` | Every transition; random traces | Latency and result; a stalled stage holds; reset empties |
+| `LogicStructure`, `LogicArray`, `TypedLogicArray`, and interface ports; structured `Mux` and `Passthrough` | Exhaustively or random traces | Packing and field equations |
+| Hierarchy: Moore and Mealy children; a child's output fed back to its input, with and without an asynchronous reset | Every transition; random traces | Composed behavior |
+
+"Every transition" is checked on a version of the design small enough to
+enumerate (9,140 state and input combinations in all), and every one of
+those that is reachable from reset is replayed through the generated
+SystemVerilog, on the falling edge for the design that samples there.
+
+Inventories make this enforceable rather than a claim. The gate test fails
+unless every gate class appears in a co-simulated module *and* directly
+drives an output that has a theorem. The structure test records which
+constructs each modeled module contains and fails if any is never modeled.
+The coverage test reads ROHD's own source and fails unless every module
+class, every conditional class, every member of `Logic` that returns a
+signal or a conditional, and every signal-building function is in one of
+those inventories, is rejected by the synthesizer, or is listed with the
+reason it needs no model. A construct added to ROHD therefore fails that
+test until it is covered. The check that a member or function is exercised
+is by name in the test sources.
+Further tests confirm that the checks have teeth: a model that disagrees
+with ROHD on a vector or a transition, a synchronous model of an
+asynchronous reset, vectors replayed on the wrong clock edge, a false
+theorem, and a solver-checked proof audited as kernel-checked are each
+rejected.
+
+What this does not establish: the behavior of generated SystemVerilog in
+states it cannot reach from reset, or agreement beyond the vectors compared.
+How `X` and `Z` propagate is the subject of the
+[four-state models](#four-state-models), which these two-state checks do not
+exercise. Above four bits the gate
+comparison is sampled, not exhaustive. For the gates that are the same at
+every width that is a check on ROHD's simulator rather than on the model,
+whose meaning is proved for all widths; for the others it rests on the
+widths built.
+
+### Using the checks to shorten a regression
+
+A simulation is redundant with these checks when it re-establishes, input
+by input, something a theorem already states for all inputs. Three conditions
+make that so for a module: its model agrees with ROHD and the generated
+SystemVerilog (exhaustively, or on every transition, for an instance small
+enough to enumerate); its theorem covers the configuration being simulated
+(it is proved at that width, or for all widths with that instance producing
+the same definition); and the theorem states what the simulation checks. An
+exhaustive sweep of a wider instance then repeats the proof and can be
+replaced by building that instance and comparing its `contentHash`.
+Simulations of behavior no theorem states and of tool flows remain
+necessary. A simulation that checks an output is never `X` is redundant with
+a theorem that the four-state model's output is known.
+
+The arithmetic tests are divided this way. Where a component is proved for
+every input of a configuration, its simulation at that configuration takes
+its operands from `sampledOperands` (`test/arithmetic/sampled_operands.dart`):
+zero, one, the largest values, every power of two and the value below it,
+and some random ones, rather than every input. That keeps each component
+exercised in a run without Lean, and in the other simulators, at the values
+where arithmetic changes behavior. Simulation keeps in full what a proof of
+one instance cannot afford or does not state: every input of every pairing
+of formats and output widths in the conversion sweeps, pipelined and clocked
+operation, formats with an explicit leading bit or with subnormals as zero,
+status flags, and wide random operands.
+
+Reading the sweeps for this showed that several were slow for a reason
+unrelated to coverage. They built one converter after another on a single
+input signal, so that driving the input simulated every converter built so
+far; giving each its own input removed that without changing what is
+checked, and was made as a separate change. Together the two took the seven
+files concerned from 1,275 to 394 seconds of test time (378 to 113 seconds
+of wall-clock time), measured back to back; they were not measured apart.
+
+### Defects these checks have found
+
+- **ROHD: XOR reduction of a 64-bit value hangs.** `Logic.xor()` on a 64-bit
+  signal whose top bit is set never returns, because the reduction shifts a
+  negative native integer right arithmetically until it reaches zero. Parity
+  is therefore proved but not simulated at 64 bits; a test fails as soon as
+  ROHD is fixed so that the exclusion is removed. Any design reducing a
+  64-bit bus with `xor()`, including the HCL parity components, is affected.
+- **Icarus Verilog 12: wide division.** For operands wider than 64 bits,
+  `x / 1` evaluates to zero when the quotient needs more than 64 bits. ROHD,
+  the model, and Verilator agree on the correct value, so above 64 bits the
+  quotient is compared with Verilator (when installed) instead of Icarus.
+- **ROHD: a left shift reduces a constant amount to the width shifted.**
+  `a << c` builds its amount as a constant of the width of `a`, so a 40-bit
+  value shifted left by 2^100 is unchanged, and by 2^40 + 1 is shifted by
+  one, instead of being cleared; `>>>` and `>>` by the same constants give
+  zero. ROHD's simulator and its SystemVerilog agree with each other. ROHD's
+  own test of this case passes only because its input is zero. A theorem
+  pins the present behavior and fails when ROHD is fixed.
+- **ROHD: an unknown reset is reported as a repeated assignment.** A
+  `Sequential` built with `allowMultipleAssignments: false` throws
+  `SignalRedrivenException` when its reset is `X` or undriven at a clock
+  edge, although the block assigns each signal once. The transition tests
+  therefore start from known inputs, and a test fails when ROHD is fixed.
+- **ROHD: unknown values do not follow SystemVerilog.** See
+  [Where ROHD's simulator differs](#where-rohds-simulator-differs).
+- **ROHD-HCL: `SignMagnitudeDualAdder` shared its components' definition
+  name.** Replaying vectors through the generated SystemVerilog gave wrong
+  sums although ROHD's simulator was right: the top and the two differently
+  configured `SignMagnitudeAdder`s inside it were all named
+  `SignMagnitudeAdder_W<n>`, ROHD renamed the top `..._0`, and instantiating
+  the generated module by its definition name reached a component adder.
+  Fixed by naming it `SignMagnitudeDualAdder_W<n>`.
+- **ROHD: an empty field in a structure input cannot be generated.**
+  `dumpSystemVerilog()` throws for a module with a typed structure input
+  that has a zero-width element, so `FixedToFloat` from a fixed-point type
+  with no integer bits simulates but cannot be emitted. That configuration
+  is compared with ROHD's simulator alone.
+- **These checks: a proof left as `sorry` passed.** The check for Lean's
+  warning looked for `'sorry'` in quotation marks, and the pinned Lean
+  writes it in backquotes. No committed proof used `sorry`; a test now
+  shows that one is refused.
+- **ROHD-HCL: `FloatingPointAdderDualPath` did not check its exponent
+  width.** It needs at least three exponent bits and threw a `RangeError`
+  from inside the constructor for fewer. Fixed by rejecting such formats
+  with an error that names the limit; the single-path adder likewise says
+  that it needs two.
+- **ROHD-HCL: `FixedToFloat` said that E4M3 is unsupported.** Its
+  constructor built an `UnimplementedError` for that format without
+  throwing it. The conversion meets the specification there, so the
+  statement and its documentation were removed.
+
+## Proving properties
+
+`LeanModel.proofFile` produces a file importing the model. For properties at
+concrete widths, `bv_decide` closes goals automatically after the generated
+definitions are unfolded; `bvDecideTactic()` writes that step:
+
+```dart
+final adder = RippleCarryAdder(a, b, carryIn: cin);
+await adder.build();
+final model = LeanModel(adder, synthesizer: LeanSynthesizer(library: 'RohdHcl'));
+await expectLeanProofs(model, '''
+theorem ${model.topName}_correct (a b : BitVec 4) (cin : BitVec 1) :
+    (${model.topName} a b cin).sum = addWideCarry a b cin := by
+  ${model.bvDecideTactic(specifications: ['addWideCarry'])}
+''', imports: ['RohdHcl.Spec'], opens: ['RohdHcl.Spec']);
+```
+
+Sequential properties are stated over `step` and `out`; a latency of exactly
+three is `(T.out (T.step (T.step (T.step s d0) d1) d2) d3).y = f d0` for an
+arbitrary starting state `s`. Hypotheses about the state are used
+automatically, whole-structure equalities are split with `ext` first, and a
+false property is answered with a concrete counterexample.
+
+Properties of unbounded runs are proved by induction: `runState s inputs` is
+`inputs.foldl stepIn s`, and `Rohd.runState_invariant` lifts a one-step
+preservation proof to every input sequence.
+
+### One proof for every width
+
+With `LeanSynthesizer(genericWidths: true)`, a signal used only in ways that
+are the same at every width is given a symbolic width instead of its concrete
+one. Those ways are module ports, `Mux` data inputs, flip-flops, conditional
+assignments, constants, and the bitwise, arithmetic, comparison, AND and OR
+reduction, and shift gates. Connected signals share an implicit parameter
+named after their first input port:
+
+```lean
+def Buffer.cycle {w_d : Nat} (s : Buffer.State w_d) (clk reset valid ready : BitVec 1)
+    (d : BitVec w_d) (tag : BitVec 3) : Buffer.Cycle w_d
+```
+
+Anything that slices, indexes, concatenates, extends, or XOR-reduces a signal
+fixes its width, as `tag` is fixed above by selecting one of its bits. The
+consequences:
+
+- Instances of every payload width yield the *same* definition, which
+  `LeanDefinition.contentHash` makes checkable without Lean. Building one more
+  width and comparing hashes certifies that instance against every theorem
+  already proved.
+- The hash is what ties a theorem to an instance. A generator that derives a
+  constant, a shift amount, or its structure from the width produces a
+  different definition at each width, and the theorem then covers only the
+  widths whose definitions match.
+- Theorems quantify over the width. `bv_decide` needs concrete widths, so
+  these use `bv1_cases`, which splits each one-bit control variable into its
+  two values, followed by `simp`; `bv1CasesTactic()` writes that step.
+  Destructure the state first when the goal depends on one-bit state fields
+  that no hypothesis fixes.
+
+Among HCL components, the two-cycle latency of `ReadyValidElasticPipeline`
+and the latency and reset of `ShiftRegister` are proved for all data widths.
+
+## ROHD-HCL arithmetic
+
+`test/formal/hcl/lean_hcl_arithmetic_test.dart` and
+`lean_hcl_floating_point_test.dart` prove that arithmetic components compute
+their specification on every input. Each component is translated, the
+translation is compared with ROHD's simulation of the component (on every
+input when there are at most ten input bits, otherwise on boundary and
+random values), most are also replayed through the generated SystemVerilog
+in Icarus Verilog, and the claim is proved with `bv_decide`.
+`proveLeanClaims` in `test/formal/hcl/lean_hcl_test_helpers.dart` does all
+of that for a list of components in one Lean build.
+
+| Components | Proved | Specification (`lean/RohdHcl/Spec/`) |
+| --- | --- | --- |
+| `NativeAdder`, `RippleCarryAdder`, `ParallelPrefixAdder` with `Ripple`, `Sklansky`, `KoggeStone`, `BrentKung` | width 4 with and without carry in; width 64 with carry in; prefix trees at width 13 | `addWide`, `addWideCarry` |
+| `TrivialCompoundAdder`, `CarrySelectCompoundAdder` (4-bit blocks, one block, ones-complement blocks) | widths 4, 8, 13, 64 | the sum and the sum plus one |
+| `OnesComplementAdder` (add, subtract, end-around carry out, runtime subtract), `SignMagnitudeAdder`, `SignMagnitudeDualAdder`, `CarrySelectOnesComplementCompoundAdder` | width 6 | `signedValue` of the result is the signed sum |
+| `ParallelPrefixOrScan`, `ParallelPrefixPriorityFinder`, `ParallelPrefixIncr`, `ParallelPrefixDecr` | widths 8, 64 | `orScan`, `lowestSet`, `x + 1`, `x - 1` |
+| `UnsignedAddWithOverflow`, `UnsignedMulWithOverflow` | width 4, each result width | truncated result and whether bits were lost |
+| `AbsoluteValue`, `Log2Ceil`, `CeilDivide` | widths 4 and 8 or 16 | `magnitudeWide`, `isLog2Ceil`, `isCeilDivide` |
+| `NativeMultiplier`, `CompressionTreeMultiplier` (radix 2 and 4, signed) | widths 4, 6 | the product of the extended operands |
+| `FloatingPointAdderSinglePath`, `FloatingPointAdderDualPath` | every rounding mode at E2M3 or E3M2; E3M3, E3M4, E4M3, E5M2; a wider result mantissa; equal to each other at E5M10 | `FP.add` |
+| `FloatingPointMultiplierSimple` | every rounding mode at E3M3; E4M5 into E3M2 | `FP.mul` |
+| `FloatingPointConverter` | every rounding mode E4M6 to E3M4; narrower, wider, equal | `FP.convert` |
+| `FixedToFloat` | signed and unsigned Q8.8 to E8M16; every rounding mode into E3M2; with a predicted or anticipated leading digit | `FP.ofFixed` |
+| `FloatToFixed` | exact widths for three formats; every rounding mode into narrower widths | `FP.toFixed` |
+
+### The floating-point specification
+
+`lean/RohdHcl/Spec/Float.lean` states what an operation's result is, rather
+than how to compute it: the exact result, rounded once. A finite value is
+its sign and its magnitude as a whole number of the format's smallest
+subnormal, so a sum is an integer sum and a product an integer product, of
+integers wide enough never to overflow. `FP.round` then cuts that magnitude
+at the last place the result format holds (the mantissa width below the
+leading one, or the smallest subnormal if that is higher) and rounds on what
+was cut off, in the direction of a `Rounding` mode. Infinities and NaNs
+follow IEEE 754; where the result is a NaN any NaN is accepted (`FP.meets`).
+Formats are ordinary arguments, so `FP.add 4 3 4 3 19 .nearestEven` is the
+sum of two E4M3 values in E4M3.
+
+The specification is itself checked three ways. Lean proves, for every
+magnitude, that each finite value rounds to itself, that rounding is
+monotone, that rounding toward zero and toward positive infinity bracket the
+value, and that rounding to nearest returns one of those two. A test
+compares it with the `FloatingPointValue` model, which is what the
+simulation tests compare components with, on every pair of operands of E2M2
+and E3M2 for both sum and product in every rounding mode. And a claim made
+against the wrong rounding mode is refuted with a counterexample.
+
+The status flags, formats with an explicit leading bit, and subnormals
+treated as zero are not specified; the square root, divider, and dot
+product are not yet proved.
+
+### Where a proof replaces a simulation
+
+Proving a claim about a small instance takes one to three seconds, and
+each definition file of its model about one more to elaborate, however few
+inputs the instance has. Simulating a component on a few thousand inputs
+costs about the same. A proof is therefore the cheaper way to cover every
+input once there are more than about 2^14 of them, and the only way beyond
+about 2^24:
+
+| Claim | Inputs | Proof | Simulation of every input |
+| --- | --- | --- | --- |
+| 8-bit carry-select compound adder | 2^16 | 1 s | 28 to 46 s |
+| Q8.8 to E8M16, also with a predicted leading digit | 2^17 | 3 s | 63 to 76 s |
+| dual-path adder at E5M2 against the specification | 2^16 | 7 s | 172 s for a tenth of them, with E4M3 |
+| a 64-bit adder of any architecture, with carry in | 2^129 | 1 to 3 s | impossible |
+| single-path and dual-path adders agree at E5M10 | 2^32 | 10 s | impossible |
+| E5M10 to E8M23 conversion, and back | 2^16, 2^32 | 53 s, 117 s | impossible for the second |
+| dual-path adder against the specification at E5M10 | 2^32 | 380 s | impossible |
+
+The last two rows are not in the regression. Sweeping a parameter (every
+pair of small formats, every fraction width) is as costly by proof as by
+simulation, since each configuration is a separate instance: it is the
+breadth of inputs, not of configurations, that proofs remove.
+
+A check that has passed is recorded and not made again until the hardware
+it is about, or its statement, changes. With every check recorded the two
+arithmetic test files take about 40 seconds between them, all of it
+building the components and comparing the models with ROHD and Icarus. A
+regression gets faster only where the record is kept, as it is on a
+developer's machine and, through a cache of the record, in CI.
+
+### A running Lean process and a record of checks
+
+Starting Lean and loading its imports takes 0.3 seconds for a file that
+needs only `bv_decide` and 0.8 with Lean's elaborator, and a typical
+generated definition elaborates in less than that. Built as one module per
+definition and one per proof, the two arithmetic test files started about
+440 processes and spent most of their time doing so.
+
+`LeanChecks` instead adds checks to Lean processes that stay running for
+the life of a test file (`LeanSession`, in ROHD). Each is
+a Lean file worker, the process that Lean's language server runs for an
+open file, holding one document that only ever grows. Lean elaborates what
+is added and keeps the rest, so a definition is elaborated once however
+many checks use it, and nothing is paid to start Lean or load imports
+after the first check. Definitions named by their content go into the
+shared generated namespace; each check goes into a namespace of its own
+with the top definition of its model, so checks that declare the same
+theorem names, or models of different hardware with the same name, never
+meet. Call `closeLeanSession` from `tearDownAll` in a test file that makes
+checks.
+
+A test file has a quarter of the machine's processors in such processes by
+default (`ROHD_LEAN_WORKERS` overrides it), and a batch of checks is dealt
+out between them. One process elaborates one thing at a time, so more of
+them shorten the wait for a large batch, at the cost of elaborating in
+each the definitions that checks in different processes share.
+
+What a running process holds is gone when it ends, so what has been
+checked is recorded on disk for each user, in `~/.cache/rohd/lean` unless
+`ROHD_LEAN_CACHE` names another directory (`LeanLedger`), so that every
+checkout and every package shares it. A
+record is the complete text of a Lean file that makes one check by itself:
+every definition it depends on, the check, and a first line naming the
+toolchain and the contents of the hand-written libraries. A check is
+skipped only if a record holds exactly its text. Nothing is inferred about
+a check that differs in any character, a change to the libraries or the
+toolchain sets every record aside, and a run in which nothing has changed
+starts no Lean process at all. A check that a test expects Lean to reject
+is recorded, with what Lean said, once the test has seen the rejection it
+expected.
+
+Because each record stands alone it can be confirmed without trusting the
+running process or the record:
+
+```sh
+ROHD_LEAN_AUDIT=1 dart test test/formal/lean_audit_test.dart
+```
+
+run in ROHD, runs a fresh Lean on every record made there and fails unless
+each gives the recorded result. Deleting the record's directory makes every
+check again.
+
+Measured on a laptop with four cores and eight threads, with nothing
+checked before, the two arithmetic test files run alone took:
+
+| How the checks are made | Integer | Floating point |
+| --- | --- | --- |
+| a module per definition and per proof, eight at once | 75 s | 196 s |
+| files of whole models, two at once | 70 s | 289 s |
+| one running process | 78 s | 292 s |
+| two running processes (the default on that machine) | 69 s | 256 s |
+
+The first row used three to four times the processor time of the others,
+which is what the other test files running beside it would otherwise have.
+The whole formal suite, which runs four test files at once, took 363
+seconds with files of whole models and 348 with running processes; with
+every check recorded it takes 70, all of it building the hardware and
+simulating it. What remains when nothing is recorded is the proving
+itself, one to seven seconds a claim of unfolding, SAT solving, and
+checking the certificate, and no arrangement of processes removes that.
+These are single runs on a machine whose speed varied, so differences of
+less than a fifth mean little.
+
+## Four-state models
+
+`LeanSynthesizer(fourState: true)` models every signal as a `Rohd.LV w`: a
+pair of bit vectors `val` and `inv`, in the encoding ROHD's `LogicValue`
+uses. A bit is `0` or `1` (its `val` bit) when its `inv` bit is clear, and is
+`X` (`val` clear) or `Z` (`val` set) when its `inv` bit is set. The model
+follows the SystemVerilog standard for the SystemVerilog that ROHD generates,
+so it predicts a SystemVerilog simulation of the design on any inputs, known
+or not. Its definitions are named with a `_4s` suffix, so the two-state and
+four-state models of a design can be used together.
+
+| Construct | Rule |
+| --- | --- |
+| `~ & \| ^` | Each bit follows the three-valued table (`0 & x` is `0`); `Z` reads as `X` |
+| AND and OR reduction | Settled by one `0` (or `1`), otherwise `X` if any bit is unknown |
+| Arithmetic, `< <= > >=`, XOR reduction, carry | `X` in every bit unless every operand is known; division and modulo by zero are `X` |
+| `==`, `!=` | `X` only when no pair of known bits already differs |
+| Shifts | Bits move with their state; an unknown amount gives `X`; an arithmetic shift fills with the sign bit whatever its state |
+| `mux` (the conditional operator) | With an unknown select, keeps the bits on which both inputs are the same known value |
+| Index | `X` when the index is unknown or out of range |
+| Slices, concatenation, replication | Bits are carried with their state |
+| `If`, register enable and reset | A condition that is `X` or `Z` is false: the else branch is taken; a register holds, or loads its data instead of resetting |
+| `Case` | An item matches when every bit is in the same state (`===`) |
+| `CaseZ` | A `Z` in either value matches anything; every other bit must be identical |
+| Registers | `X` until something is loaded |
+
+**The model agrees with a SystemVerilog simulation.** `leanFourStateGuards`
+runs the generated SystemVerilog in Icarus Verilog and checks that the model
+gives exactly the same outputs, `X` and `Z` included. The tests do this for
+every gate class and for `If`, `Case`, and `CaseZ` on *every* combination of
+`0`, `1`, `X`, and `Z` inputs at small widths, and cycle by cycle under
+seeded four-state stimulus for registers, `Sequential`, a state machine,
+structured signals, and hierarchy, starting from unknown registers.
+
+**On known inputs it is the two-state model.** Every operator has a lemma
+that on known operands it is the two-state operator, so for a combinational
+module
+
+```lean
+theorem M_4s_y_known (a b : BitVec 2) :
+    (M_4s (LV.ofBV a) (LV.ofBV b)).y = LV.ofBV (M a b).y := by
+  simp [M_4s, M]
+```
+
+and everything proved about `M` holds of the four-state model on known
+inputs. The exceptions need the hypothesis that makes the result defined: a
+nonzero divisor, an index within range. Stating that an output is never `X`
+is then a theorem rather than a simulation, and it can quantify over unknown
+state: after one cycle of a known reset the reset registers are known,
+whatever they held.
+
+**The operators treat `X` as either value, but `If` does not.**
+`LV.stands a c` says the two-state value `c` is one that `a` may have. For
+the bitwise operators, and for those that yield `X` unless every operand is
+known (addition, subtraction, multiplication, relational comparison), it is
+proved that applying the two-state operator to values the operands stand for
+gives a value the four-state result stands for, so one evaluation with
+unknown bits covers every way of filling them in. This is false of a model
+containing an `If`
+(`LV.if_not_sound`): with an unknown condition SystemVerilog takes the else
+branch, which hides the case where the condition is true. A known result
+from unknown inputs is therefore what a SystemVerilog simulation shows, not
+a guarantee about the hardware.
+
+Not modeled: a `Combinational` receiver left unassigned on some path, which
+is a latch in SystemVerilog, is `X` there; an asynchronous reset is modeled
+only while it is known; clocks are assumed known; and `LogicNet` and
+tri-state drivers are rejected.
+
+Icarus Verilog is the only reference these checks have for unknown values.
+In one place the model follows the standard as read here rather than Icarus:
+with an unknown select and both inputs `Z`, the conditional operator's table
+gives `X`, and Icarus Verilog 12 gives `Z`. The tests pin that as the one
+exception. It should be confirmed against the text of IEEE 1800 and, if
+confirmed, reported to Icarus Verilog.
+
+### Where ROHD's simulator differs
+
+The same tests compare ROHD's simulator with the standard on the same
+inputs and pin every difference, so a change in ROHD shows up as a test
+failure here.
+
+| Construct | ROHD's simulator | SystemVerilog |
+| --- | --- | --- |
+| `==`, `!=` | `X` if any bit is unknown | Known when a pair of known bits already differs |
+| `>>` with a `Z` sign bit | Fills with `X` | Fills with `Z` |
+| `mux`, unknown select, both inputs `Z` | `Z` | `X` (as read here; Icarus gives `Z`) |
+| `If`, `ElseIf`, unknown condition | `X` on everything the `If` assigns | Takes the else branch |
+| `Case`, `CaseZ`, unknown selector or item | `X` | Exact four-state match |
+| Register or `Sequential`, unknown enable | `X` | Holds |
+| Register or `Sequential`, unknown reset | `X` | Loads its data |
+| Register never clocked | `Z` | `X` |
+
+In every one of these ROHD reports something less known than SystemVerilog
+does; it never reports a known value that SystemVerilog contradicts. ROHD's
+documentation describes the `Case` behavior as deliberate.
+
+### What a proof rests on
+
+Proofs by `bv1_cases` and `simp`, the induction lemma, and the gate
+specifications depend on no axioms beyond Lean's three standard ones and are
+checked by the kernel alone; `kernelCheckedAudit(theorem)` emits a
+`#kernel_checked` command that fails otherwise. When
+`bv_decide` needs its SAT solver, the solver is not trusted, but its
+certificate is validated by a checker that, although proven correct in Lean,
+runs as compiled code. Lean records this as an additional axiom on the
+theorem, so those proofs also trust the Lean compiler.
+
+## Running the checks
+
+Install [elan](https://github.com/leanprover/elan) (or run
+`tool/gh_actions/install_lean.sh`); the toolchain is pinned by
+`lean/lean-toolchain` and uses only Lean core, so no Mathlib download is
+needed.
+
+Tests make their checks through `LeanChecks` or `expectLeanProofs` from
+`package:rohd/lean.dart`, which return futures to await. They skip when
+`lake` is unavailable and fail instead when `ROHD_REQUIRE_LEAN=1`, as in the
+**Lean Checks** job of the Native Backends workflow. That job caches the
+record of checks and the built libraries, so that a pull request makes only
+the checks it changes. Nothing generated is
+committed, and `lake build` in `lean/` builds just the hand-written
+libraries. A proof left as `sorry`, which Lean accepts with a warning,
+fails a check.
+
+## Scaling
+
+`bv_decide` proves 64-bit adders of every architecture in seconds, and
+floating-point adders, multipliers, and converters against the
+specification for formats of up to about ten bits; see
+[Where a proof replaces a simulation](#where-a-proof-replaces-a-simulation)
+for what larger instances cost. Two limits are firm. Multiplier equivalence
+grows quickly: a radix-4 compression-tree multiplier is proved equal to the
+product at 8 bits in 19 seconds and not at 10 bits in 200. And every proof
+is of one instance: symbolic widths cover only operations that are the same
+at every width, so arithmetic built bit by bit (prefix trees, compressor
+trees, Booth encoders) is proved width by width. Proving a generator for
+all widths needs a hand-written model of it with induction lemmas
+(prefix-scan, compressor-tree, and Booth) connected to generated instances.
+An equivalence of two implementations is much cheaper than either against a
+specification, so a wide instance is best reached by proving one
+implementation at a small format and the others equal to it at a large one.
+The generated `step`/`out` form is the input a verified BDD library would
+consume for symbolic reachability over handshake protocols.

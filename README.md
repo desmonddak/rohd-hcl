@@ -80,5 +80,9 @@ The [component list](doc/README.md) describes the source layout, links to
 component documentation, and includes ideas for future development. The
 configurator offers a subset of the library's components.
 
+Any built module can also be exported as an executable Lean 4 model and its
+properties proved for all inputs and states; see
+[formal verification](doc/formal_verification.md).
+
 Copyright (C) 2023-2026 Intel Corporation  
 SPDX-License-Identifier: BSD-3-Clause

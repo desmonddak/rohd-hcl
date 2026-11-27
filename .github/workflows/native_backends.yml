@@ -34,8 +34,12 @@ jobs:
             test_pattern: 'canRunSystemC|systemCUnavailable'
           - backend: Verilator
             test_pattern: 'expectNoVerilatorWarnings'
+          - backend: Lean
+            test_pattern: 'expectLeanProofs|LeanChecks|proveLeanClaims'
+            require_lean: '1'
     env:
       NATIVE_TEST_PATTERN: ${{ matrix.test_pattern }}
+      ROHD_REQUIRE_LEAN: ${{ matrix.require_lean || '0' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -51,6 +55,38 @@ jobs:
 
       - name: Install native test dependencies
         run: sudo apt-get update && sudo apt-get install -y iverilog verilator g++ libsystemc-dev ccache
+
+      - name: Restore Lean toolchain
+        if: matrix.backend == 'Lean'
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('pubspec.yaml') }}
+
+      # These hold the record of Lean checks that have passed and the built
+      # specification libraries. A record is used only if it is exactly
+      # the check being made, so a cache from an earlier commit is safe: the
+      # checks that have changed since are made again and the rest are not.
+      # The key names everything a check is generated from, so that a run
+      # which makes new checks saves a new cache.
+      - name: Restore Lean build and passed checks
+        if: matrix.backend == 'Lean'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/rohd/lean
+            lean/.lake
+            .dart_tool/rohd_lean
+          key: >-
+            lean-lake-${{ runner.os }}-${{ hashFiles(
+            'lean/lakefile.toml', 'lean/lake-manifest.json', 'lean/*.lean',
+            'lean/RohdHcl/**', 'lib/**', 'test/formal/**', 'pubspec.yaml') }}
+          restore-keys: |
+            lean-lake-${{ runner.os }}-
+
+      - name: Install Lean toolchain
+        if: matrix.backend == 'Lean'
+        run: tool/gh_actions/install_lean.sh
 
       - name: Report native toolchains
         run: |
