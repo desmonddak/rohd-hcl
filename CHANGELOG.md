@@ -1,3 +1,12 @@
+## 0.3.6
+
+### Formal verification
+
+- Added Lean proofs that ROHD-HCL integer arithmetic computes its specification on every input: all six adder architectures (to 64 bits with carry in), compound, ones-complement, and sign-magnitude adders, prefix scans, increment and decrement, overflow detection, `AbsoluteValue`, `Log2Ceil`, `CeilDivide`, and native and compression-tree multipliers. Each model is also compared with ROHD's simulator and, for most, the generated SystemVerilog. `proveLeanClaims` checks a list of components in one Lean build.
+- Added a Lean specification of binary floating point as the exact result of an operation rounded once (`lean/RohdHcl/Spec/Float.lean`), with proofs that the single-path and dual-path adders, the multiplier, the format converter, `FixedToFloat` (also with a predicted leading digit), and `FloatToFixed` meet it for every operand, including infinities and NaNs, in every rounding mode. The specification is proved self-consistent and agrees with `FloatingPointValue` on every pair of E2M2 and E3M2 operands; the two adders are proved equal on all 2^32 pairs of half-precision operands.
+- Added a `lean/` project with the `RohdHcl` library of component specifications, built on the `Rohd` library and Lean test support that ROHD provides, and a Lean CI check. See [formal verification](doc/formal_verification.md).
+- Arithmetic simulation tests of components that are proved for every input now use boundary and random operands (`sampledOperands`) at the proved configurations and keep their full sweeps over configurations.
+
 ## 0.3.5
 
 ### Dependencies
