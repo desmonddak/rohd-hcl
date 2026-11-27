@@ -35,3 +35,6 @@ devtools_options.yaml
 confapp
 doc/schematic_viewer
 test/tool/workspace_publication_test.dart
+
+# Lean formal project is a development tool, not part of the package
+lean/

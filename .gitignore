@@ -26,6 +26,12 @@ confapp/assets/rohd_src/
 devtools_options.yaml
 *.sv
 
+# Lean build outputs and generated models
+lean/.lake/
+lean/RohdHcl/Gen/
+# Written by ROHD's Lean test support, so that ROHD decides the Lean version
+lean/lean-toolchain
+
 # Exceptions
 !.vscode/extensions.json
 !.vscode/tasks.json

@@ -1,0 +1,88 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// lean_hcl_test_helpers.dart
+// Shared helpers for Lean proofs that ROHD-HCL components compute their
+// specifications.
+//
+// 2026 November 25
+// Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
+
+import 'package:rohd/lean.dart';
+import 'package:rohd/rohd.dart';
+
+/// A component, and the statement of what it computes as the binders and
+/// proposition of a Lean theorem about the model named `top`.
+typedef LeanClaim = ({
+  String name,
+  Module Function() build,
+  String Function(String top) statement,
+});
+
+/// A free signal to drive an input of a component under proof.
+Logic leanInput(String name, int width) => Logic(name: name, width: width);
+
+/// The most input bits for which a translation is compared with ROHD's
+/// simulation on every input rather than on a sample.
+const leanExhaustiveInputBits = 10;
+
+/// Translates the component of each of [claims], checks each translation
+/// against ROHD's simulation of the component, and proves each claim for
+/// all inputs, in one Lean build.
+///
+/// The translation is compared on every input of a component with at most
+/// [leanExhaustiveInputBits] bits of input, and otherwise on boundary and
+/// random inputs.
+///
+/// Models are named [prefix] followed by the claim's name. [unfold] is a
+/// tactic run first to unfold the specification, and [specifications] are
+/// further definitions to unfold. With [systemVerilog] the same inputs are
+/// also replayed through the generated SystemVerilog in Icarus Verilog.
+/// [satSeconds] bounds each SAT search.
+///
+/// With [refutedBy], Lean must instead reject every claim with a message
+/// containing it: a check that the claims could have failed.
+Future<void> proveLeanClaims(
+  List<LeanClaim> claims, {
+  required String prefix,
+  String unfold = '',
+  List<String> specifications = const [],
+  bool systemVerilog = false,
+  int satSeconds = 10,
+  String? refutedBy,
+}) async {
+  final checks = LeanChecks();
+  for (final claim in claims) {
+    final module = claim.build();
+    await module.build();
+    final model = LeanModel(module,
+        synthesizer: LeanSynthesizer(library: 'RohdHcl'),
+        name: '$prefix${claim.name}');
+    final inputBits =
+        module.inputs.values.fold(0, (bits, input) => bits + input.width);
+    final guards = refutedBy != null
+        ? ''
+        : inputBits <= leanExhaustiveInputBits
+            ? model.exhaustiveGuards()
+            : model.sampledGuards();
+    if (systemVerilog) {
+      expectSystemVerilogAgrees(model);
+    }
+    final decide = model
+        .bvDecideTactic(specifications: specifications)
+        .replaceAll(
+            ' bv_decide', ' bv_decide (config := { timeout := $satSeconds })');
+    checks.add(model, '''
+$guards
+theorem ${model.topName}_correct ${claim.statement(model.topName)} := by
+  ${unfold.isEmpty ? '' : '$unfold\n  '}$decide
+''',
+        imports: const ['RohdHcl.Spec'],
+        opens: const ['Rohd.Spec', 'RohdHcl.Spec']);
+  }
+  if (refutedBy == null) {
+    await checks.run();
+  } else {
+    await checks.expectRejected(refutedBy);
+  }
+}

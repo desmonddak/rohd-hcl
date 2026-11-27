@@ -1,0 +1,21 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Lean 4 project for formal verification of ROHD-HCL components.
+#
+# `RohdHcl` holds the specifications of ROHD-HCL components. It builds on
+# the `Rohd` library that ships inside the `rohd` Dart package. That package
+# may be installed read-only, so ROHD's Lean test support writes a small Lake
+# project for it under `.dart_tool`, along with `lean-toolchain` here, the
+# first time a Lean check runs. Run a Lean test before opening this project
+# in an editor.
+
+name = "rohd_hcl"
+defaultTargets = ["RohdHcl"]
+
+[[require]]
+name = "rohd"
+path = "../.dart_tool/rohd_lean/rohd"
+
+[[lean_lib]]
+name = "RohdHcl"

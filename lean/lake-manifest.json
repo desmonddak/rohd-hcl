@@ -1,0 +1,14 @@
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"type": "path",
+   "scope": "",
+   "name": "rohd",
+   "manifestFile": "lake-manifest.json",
+   "inherited": false,
+   "dir": "../.dart_tool/rohd_lean/rohd",
+   "copy": false,
+   "configFile": "lakefile.toml"}],
+ "name": "rohd_hcl",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}
