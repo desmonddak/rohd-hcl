@@ -214,13 +214,17 @@ void main() {
                 }
                 final small = populator()
                     .ofInts(smallExponent, smallMantissa, sign: !largeSign);
+                // Exact addition of these finite operands is commutative.
+                final expected =
+                    populator().add(large, small, roundingMode: mode);
                 for (final (x, y) in [(large, small), (small, large)]) {
                   a.put(x);
                   b.put(y);
-                  final expected = populator().add(x, y, roundingMode: mode);
-                  expect(adder.sum.floatingPointValue, equals(expected),
-                      reason: 'E$exponentWidth M$mantissaWidth mode=$mode '
-                          '$x + $y');
+                  final actual = adder.sum.floatingPointValue;
+                  if (actual != expected) {
+                    fail('E$exponentWidth M$mantissaWidth mode=$mode $x + $y: '
+                        'expected $expected, found $actual');
+                  }
                 }
               }
             }

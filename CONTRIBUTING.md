@@ -145,6 +145,10 @@ reference result once per fractional width, then checking its signed range
 at each integer width. Verify the input order, fit decisions, and expected
 bits against the original oracle when making this kind of change.
 
+In hot arithmetic sweeps, build detailed diagnostics only on failure.
+Reuse a reference result that does not change between cases, while still
+driving and checking each case in the original order.
+
 Compiling for the native backends is most of what their tests cost, so use
 the helpers that share that work rather than calling the tools directly.
 `checkVerilatorVector` in `test/verilator_test_utils.dart` builds the model
