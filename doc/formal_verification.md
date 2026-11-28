@@ -768,6 +768,21 @@ out between them. One process elaborates one thing at a time, so more of
 them shorten the wait for a large batch, at the cost of elaborating in
 each the definitions that checks in different processes share.
 
+For an isolated cold run of a proof file with several expensive checks,
+try increasing the Lean workers while keeping Dart's suite concurrency
+at one. For example, from the package root:
+
+```sh
+ROHD_REQUIRE_LEAN=1 ROHD_LEAN_WORKERS=4 dart test --concurrency=1 \
+  --plain-name 'DualPath rounds' test/formal/hcl/lean_hcl_floating_point_test.dart
+```
+
+On an eight-thread host, four Lean workers shortened the selected
+floating-point proof batches but made little difference to the
+nested-adder contract test. Use a fresh `ROHD_CACHE` directory for each
+cold measurement. Do not extrapolate to the full suite, where multiple
+Dart test files and their Lean workers already compete for the same cores.
+
 What a running process holds is gone when it ends, so what has been
 checked is recorded on disk for each user, in `~/.cache/rohd/lean` unless
 `ROHD_CACHE` names a directory to use in place of `~/.cache/rohd`
