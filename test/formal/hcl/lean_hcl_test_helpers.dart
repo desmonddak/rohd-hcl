@@ -87,6 +87,86 @@ final readyValidStageContract = LeanContract.reference('ReadyValidStage',
     appliesTo: (module) => module is ReadyValidRegister,
     reference: ReferenceReadyValidStage.new);
 
+/// A memory written as plainly as it can be, with the ports and the number
+/// of entries of a [RegisterFile]: what one behaves as.
+///
+/// Each entry is a register. After a reset it holds what the port for its
+/// reset value gives, or zero if it has none. A write port that is
+/// enabled sets the entry it addresses, the later port if two address one,
+/// and an address that is not of an entry sets nothing. A read port that is
+/// enabled gives the entry it addresses as it is in that cycle, before any
+/// write of the cycle; otherwise, and for an address that is not of an
+/// entry, zero, which is how a two-state model has what a [RegisterFile]
+/// leaves unknown.
+class ReferenceMemory extends Module {
+  /// A memory with the ports and entries of [like].
+  ReferenceMemory(RegisterFile like)
+      : super(
+            name: 'reference_memory',
+            definitionName: 'ReferenceMemory_E${like.numEntries}_'
+                'W${like.dataWidth}_WP${_ports(like, 'wr_en_')}_'
+                'RP${_ports(like, 'rd_en_')}') {
+    Logic port(String name) =>
+        addInput(name, Logic(width: like.inputs[name]!.width),
+            width: like.inputs[name]!.width);
+    final clk = port('clk');
+    final reset = port('reset');
+    final writes = [
+      for (var index = 0; index < _ports(like, 'wr_en_'); index++)
+        (
+          enable: port('wr_en_$index'),
+          address: port('wr_addr_$index'),
+          data: port('wr_data_$index')
+        )
+    ];
+    final cells = [
+      for (var entry = 0; entry < like.numEntries; entry++)
+        Logic(name: 'cell_$entry', width: like.dataWidth)
+    ];
+    for (final (entry, cell) in cells.indexed) {
+      var next = cell;
+      for (final write in writes) {
+        next = mux(write.enable & write.address.eq(entry), write.data, next);
+      }
+      cell <=
+          flop(clk, next,
+              reset: reset,
+              resetValue: like.inputs.containsKey('resetValue_$entry')
+                  ? port('resetValue_$entry')
+                  : null);
+    }
+    for (var index = 0; index < _ports(like, 'rd_en_'); index++) {
+      final enable = port('rd_en_$index');
+      final address = port('rd_addr_$index');
+      Logic read = Const(0, width: like.dataWidth);
+      for (final (entry, cell) in cells.indexed) {
+        read = mux(address.eq(entry), cell, read);
+      }
+      addOutput('rd_data_$index', width: like.dataWidth) <=
+          mux(enable, read, Const(0, width: like.dataWidth));
+    }
+  }
+
+  /// How many ports of [like] have an input whose name begins with
+  /// [enable].
+  static int _ports(Module like, String enable) =>
+      like.inputs.keys.where((name) => name.startsWith(enable)).length;
+}
+
+/// What may be relied on of a [RegisterFile] with plain write ports, whose
+/// entries reset to zero or to what it is given at a port: in every cycle
+/// it behaves as a [ReferenceMemory]. Models of it need
+/// `invalidConstantsAsZero`.
+final storageContract = LeanContract.reference('Storage',
+    appliesTo: (module) => module is RegisterFile,
+    reference: (module) => ReferenceMemory(module as RegisterFile),
+    stateMap: (module) => '{ ${[
+          for (var entry = 0;
+              entry < (module as RegisterFile).numEntries;
+              entry++)
+            'cell_$entry := s.d0_$entry'
+        ].join(', ')} }');
+
 /// A free signal to drive an input of a component under proof.
 Logic leanInput(String name, int width) => Logic(name: name, width: width);
 

@@ -458,6 +458,7 @@ several ways.
 | `CompressionTreeMultiplier` | `adderContract` | the six architectures of adder | 6 bits |
 | `OnesComplementAdder`, subtracting | `adderContract` | the six architectures of adder | 6 bits |
 | `ReadyValidElasticPipeline`: a beat comes out after exactly as many cycles as there are stages; a full pipeline that is not read takes nothing and moves nothing; the count of beats is the number of stages holding one, after a reset and after every cycle from then | `readyValidStageContract` | `ReadyValidRegister` | 1 and 3 stages of 8 bits |
+| `Fifo`: see below | `storageContract` | `RegisterFile` | 1, 2, 3, 5, 8 and 32 entries of 8 bits |
 
 A module that is a cycle late does not meet a contract that is not: the
 check of the submodule fails with the state and input that show it. One
@@ -484,6 +485,49 @@ after where it was placed, which makes each placement a definition of its
 own; with plain names the eight stages of that pipeline are one
 definition, and the count of beats proved as built takes 1.5 s and not
 5.9 s.
+
+#### Storage
+
+`test/formal/hcl/lean_hcl_storage_test.dart` has two things.
+
+What every memory does, stated by its ports alone, so that it can be
+asked of anything with read and write ports: after a reset every entry
+is zero; with nothing written every entry stays; what is written to an
+entry is what a read of it gives in the next cycle, whatever is written
+in that cycle (a read sees the entry as it was before a write of the same
+cycle) and whatever an earlier port wrote (the later port wins); a write
+leaves every other entry as it was; a write to an address that is of no
+entry changes none. Each is of two cycles from any state. They are proved
+of `RegisterFile` and of `ReferenceMemory`, the forty lines that
+`storageContract` says a `RegisterFile` behaves as, at 1, 2, 3, 4 and 5
+entries with one port of each kind or two.
+
+And a `Fifo` proved with the reference in place of its `RegisterFile`, in
+theorems of one cycle from any state in which the pointers are at entries
+and a full FIFO has them together, which a further theorem shows every
+cycle and a reset to keep:
+
+- a beat written when it is not full goes into the entry the write
+  pointer is at, nothing else changes, and one more is held;
+- a read when it is not empty gives the entry the read pointer is at,
+  changes no entry, and one fewer is held;
+- both in one cycle give the oldest, take the new, and hold as many;
+- full is when as many are held as there are entries, empty when none,
+  and a beat can go in when it is not full or one is being read.
+
+The depths are one entry, ones that fill the pointers (2, 8, 32) and ones
+that wrap short of that (3, 5). Theorems of one cycle do not grow with
+what a FIFO can hold as a run of cycles does: at 16 entries they take 4 s
+and at 64 entries 15 s. That beats come out in the order they went in is
+also proved outright at 3 entries, filled from a reset and emptied. That
+proof is where the contract pays: at 5 entries it took 39 s as built and
+18 s from the contract, and at 8 entries it did not finish in 300 s as
+built and took 190 s from the contract.
+
+A two-state model has zero where a `RegisterFile` gives unknown, for a
+read that is not enabled or is of no entry, and so does the reference.
+Nothing here relies on that: every read in these theorems is enabled and
+of an entry.
 
 Limits. A contract stands only for a submodule placed directly in the
 component, so a choice made further down still shows in the model and is
