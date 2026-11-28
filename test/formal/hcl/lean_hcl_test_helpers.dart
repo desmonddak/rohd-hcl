@@ -40,6 +40,53 @@ final adderContract = LeanContract('Adder',
     opens: const ['Rohd.Spec'],
     specifications: const ['addWide', 'addWideCarry']);
 
+/// A ready/valid stage that holds one beat, written as plainly as it can
+/// be, with the ports of another: what a [ReadyValidRegister] behaves as.
+///
+/// It takes a beat when it is empty or is giving up the one it holds, and
+/// offers what it holds from the next cycle until that is taken.
+class ReferenceReadyValidStage extends Module {
+  /// A stage with the ports of [like].
+  ReferenceReadyValidStage(Module like)
+      : super(
+            name: 'reference_stage',
+            definitionName: 'ReferenceReadyValidStage_'
+                '${like.inputs.keys.where(_isData).single.substring(9)}') {
+    final data = like.inputs.keys.where(_isData).single;
+    final payload = data.substring('upstream_'.length);
+    final width = like.inputs[data]!.width;
+    final clk = addInput('clk', Logic());
+    final reset = addInput('reset', Logic());
+    final upstream = addInput(data, Logic(width: width), width: width);
+    final valid = addInput('upstream_valid', Logic());
+    final ready = addInput('downstream_ready', Logic());
+
+    final occupied = Logic(name: 'occupied');
+    final held = Logic(name: payload, width: width);
+    final free = ~occupied | ready;
+    final taken = free & valid;
+    occupied <= flop(clk, taken | (occupied & ~ready), reset: reset);
+    held <= flop(clk, upstream, en: taken, reset: reset);
+
+    addOutput('occupied') <= occupied;
+    addOutput('occupancy') <= occupied;
+    addOutput('empty') <= ~occupied;
+    addOutput('full') <= occupied;
+    addOutput('upstream_ready') <= free;
+    addOutput('downstream_$payload', width: width) <= held;
+    addOutput('downstream_valid') <= occupied;
+  }
+
+  static bool _isData(String port) =>
+      port.startsWith('upstream_') && port != 'upstream_valid';
+}
+
+/// What may be relied on of a [ReadyValidRegister]: in every cycle it
+/// behaves as a [ReferenceReadyValidStage].
+final readyValidStageContract = LeanContract.reference('ReadyValidStage',
+    appliesTo: (module) => module is ReadyValidRegister,
+    reference: ReferenceReadyValidStage.new);
+
 /// A free signal to drive an input of a component under proof.
 Logic leanInput(String name, int width) => Logic(name: name, width: width);
 
@@ -151,7 +198,7 @@ Future<int> proveLeanClaimsFromContracts(
     await Simulator.reset();
     final module = build();
     await module.build();
-    final model = LeanModel(module,
+    final model = await LeanModel(module,
             synthesizer: LeanSynthesizer(library: 'RohdHcl'),
             name: '$prefix${name}_$tag')
         .abstracted(contracts, name: '$prefix$name');

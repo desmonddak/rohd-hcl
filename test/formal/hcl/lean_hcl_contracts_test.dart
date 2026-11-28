@@ -105,4 +105,136 @@ void main() {
           1);
     });
   });
+
+  group('a ready/valid pipeline, from the contract of its stages', () {
+    const width = 8;
+
+    // Three stages: an odd number, and a count of beats that does not
+    // fill its bits.
+    for (final depth in [1, 3]) {
+      test('depth $depth: latency, backpressure and the count of beats',
+          () async {
+        final pipeline = ReadyValidElasticPipeline(
+            clk: Logic(name: 'clk'),
+            reset: Logic(name: 'reset'),
+            upstream: ReadyValidInterface(Logic(name: 'd', width: width)),
+            downstream: ReadyValidInterface(Logic(name: 'd', width: width)),
+            depth: depth);
+        await pipeline.build();
+        // Plain names, so that the stages, which differ only in the names
+        // of the signals inside them, are one definition.
+        final model = await LeanModel(pipeline,
+                synthesizer:
+                    LeanSynthesizer(library: 'RohdHcl', plainLocals: true),
+                name: 'LeanContracts_Pipeline_D$depth')
+            .abstracted([readyValidStageContract],
+                name: 'LeanContracts_Pipeline_D${depth}_FromStages');
+        expect(model.opened, hasLength(depth));
+        final t = model.topName;
+
+        // The state of each stage, first to last, in a state `s`.
+        final stages = pipeline.subModules
+            .whereType<ReadyValidRegister>()
+            .toList()
+          ..sort((a, b) => a.name.compareTo(b.name));
+        List<String> stage(String s) =>
+            [for (final each in stages) '$s.${model.instanceNameOf(each)}'];
+        final count = pipeline.occupancy.width;
+        String held(String s) => stage(s)
+            .map((each) => '$each.occupied.setWidth $count')
+            .join(' + ');
+
+        // The inputs of a cycle are the clock, the reset, a beat, whether
+        // it is offered, and whether one is taken. The first beat is
+        // offered, the rest may be, and every one is taken.
+        String after(int cycles) =>
+            [for (var cycle = 0; cycle < cycles; cycle++) cycle].fold(
+                's',
+                (state, cycle) => '($t.step $state 0#1 0#1 d$cycle '
+                    '${cycle == 0 ? '1#1' : 'v$cycle'} 1#1)');
+        final beats = [for (var i = 0; i <= depth; i++) 'd$i'].join(' ');
+        final offered = [for (var i = 1; i <= depth; i++) 'v$i'].join(' ');
+        final empty = [
+          for (final (index, each) in stage('s').indexed)
+            '(h$index : $each.occupied = 0#1)'
+        ].join(' ');
+        final full = [
+          for (final (index, each) in stage('s').indexed)
+            '(h$index : $each.occupied = 1#1)'
+        ].join(' ');
+        const stalled = '0#1 0#1 d v 0#1';
+        const any = 'clk reset d v r';
+        final proof = model.bvDecideTactic();
+
+        final checks = LeanChecks()
+          ..add(
+              model,
+              '''
+/-- A beat taken by an empty pipeline whose output is taken comes out
+$depth cycles later. -/
+theorem ${t}_latency (s : $t.State) ($beats : BitVec $width)
+    ($offered : BitVec 1) $empty :
+    ($t.out ${after(depth)} 0#1 0#1 d$depth v$depth 1#1).downstream_valid
+      = 1#1 ∧
+    ($t.out ${after(depth)} 0#1 0#1 d$depth v$depth 1#1).downstream_d
+      = d0 := by
+  $proof
+
+/-- And not a cycle sooner. -/
+theorem ${t}_not_early (s : $t.State) ($beats : BitVec $width)
+    ($offered r : BitVec 1) $empty :
+    ($t.out ${after(depth - 1)} 0#1 0#1 d${depth - 1} ${depth == 1 ? '1#1' : 'v${depth - 1}'} r).downstream_valid = 0#1 := by
+  $proof
+
+/-- A full pipeline whose output is not taken takes nothing and keeps
+every beat where it is. -/
+theorem ${t}_stall (s : $t.State) (d : BitVec $width) (v : BitVec 1) $full :
+    ($t.out s $stalled).upstream_ready = 0#1 ∧
+    ${[
+                for (final (index, each) in stage('s').indexed)
+                  '${stage('($t.step s $stalled)')[index]}.d = $each.d'
+              ].join(' ∧\n    ')} := by
+  $proof
+
+/-- The count of beats is the number of stages that hold one, after any
+cycle before which it was. -/
+theorem ${t}_count (s : $t.State) (clk reset v r : BitVec 1)
+    (d : BitVec $width) (h : s.occupancy = ${held('s')}) :
+    ($t.step s $any).occupancy = ${held('($t.step s $any)')} := by
+  $proof
+
+/-- And after a reset, when it is zero. -/
+theorem ${t}_reset (s : $t.State) (clk v r : BitVec 1) (d : BitVec $width) :
+    ($t.step s clk 1#1 d v r).occupancy = 0#$count ∧
+    ${held('($t.step s clk 1#1 d v r)')} = 0#$count := by
+  $proof
+''',
+              suffix: 'Claims')
+          ..addContractChecks(model);
+        await checks.run();
+      });
+    }
+
+    test('a buffer that passes a beat in the cycle it arrives is refused',
+        () async {
+      final pipeline = ReadyValidElasticPipeline(
+          clk: Logic(name: 'clk'),
+          reset: Logic(name: 'reset'),
+          upstream: ReadyValidInterface(Logic(name: 'd', width: width)),
+          downstream: ReadyValidInterface(Logic(name: 'd', width: width)),
+          depth: 2,
+          fallThrough: true);
+      await pipeline.build();
+      // Its outputs depend on its inputs within the cycle, which those of
+      // a stage that registers do not, so it cannot be put for one.
+      final mistaken = LeanContract.reference('ReadyValidStage',
+          appliesTo: (module) => module is ReadyValidFallThroughBuffer,
+          reference: ReferenceReadyValidStage.new);
+      await expectLater(
+          LeanModel(pipeline, synthesizer: LeanSynthesizer(library: 'RohdHcl'))
+              .abstracted([mistaken]),
+          throwsA(isA<LeanSynthesisException>().having((e) => e.message,
+              'message', contains('do not depend on its inputs'))));
+    });
+  });
 }

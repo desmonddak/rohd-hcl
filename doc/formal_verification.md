@@ -419,43 +419,80 @@ product are not yet proved.
 ### Proving a component from the contracts of what it holds
 
 Many components take what they are built from as a function: an adder, a
-multiplier, a prefix tree. Proved as built, a component is proved again for
-each thing it could be given. `test/formal/hcl/lean_hcl_contracts_test.dart`
-proves it once instead.
+multiplier, a prefix tree. Others are built of stages that hold state.
+Proved as built, a component is proved again for each thing it could be
+given, and through every detail of each stage.
+`test/formal/hcl/lean_hcl_contracts_test.dart` proves it from what its
+parts promise instead.
 
-A `LeanContract` says what each output of a module is of its inputs.
+A `LeanContract` says what a module behaves as, in one of two ways. For a
+module without state it gives each output as a Lean term over the inputs:
 `adderContract` in `lean_hcl_test_helpers.dart` says that the `sum` of an
-adder is `addWideCarry a b carryIn`. `LeanModel.abstracted` gives a model of
-a component in which each submodule that a contract applies to is a
-function the definition takes, given what the contract says; the text of
-that model does not depend on which module is there. A claim proved of it
-is recorded once. That the claim holds of the component as built is two
-more checks: each such submodule meets its contract, which is a check of
-the submodule alone and is shared with every other component that holds
-it, and every output of the component is that of the model if they do,
-which needs no search. `proveLeanClaimsFromContracts` does this for a
-component built in several ways.
+adder is `addWideCarry a b carryIn`. For any module it gives another
+module, written as plainly as can be, with the same ports:
+`readyValidStageContract` says that a `ReadyValidRegister` behaves as
+`ReferenceReadyValidStage`, twenty lines that take a beat when empty or
+giving one up and offer it from the next cycle.
 
-| Component | Proved once for | Width |
-| --- | --- | --- |
-| `CompressionTreeMultiplier` | the six architectures of adder | 6 |
-| `OnesComplementAdder`, subtracting | the six architectures of adder | 6 |
+`LeanModel.abstracted` gives a model of a component in which each
+submodule that a contract applies to is replaced by the definition its
+contract gives; the text of that model does not depend on which module is
+there. A claim proved of it is recorded once. That the claim holds of the
+component as built is two more checks:
 
-It is worth doing where proving the component is a search. With the six
-adders, a 7-bit multiplier took 32 s proved as built and 16 s from the
-contract: 6 s once for the multiplier, and for each adder about half a
-second that the multiplier is the model and about a second that the adder
-adds. Where the component is small it costs more than it saves: a 32-bit
-ones-complement subtraction took 11 s as built and 17 s from the contract,
-because Lean takes about a second to read a model before it proves anything
-of it, and each way of building adds a check.
+- each such submodule meets its contract, which is a check of the
+  submodule alone and is shared with every other component that holds it.
+  With state, it is that in any cycle, from any state and the state of
+  the reference that corresponds to it, every output is the same and the
+  next states correspond. A register of the reference corresponds to the
+  register of the same name unless the contract says otherwise;
+- every output of the component is that of the model if they do, likewise
+  from states that correspond, which needs no search.
 
-Three limits. A contract stands only for a submodule placed directly in the
+`LeanChecks.addContractChecks` adds both, and
+`proveLeanClaimsFromContracts` does all of it for a component built in
+several ways.
+
+| Component | Proved from | For | Size |
+| --- | --- | --- | --- |
+| `CompressionTreeMultiplier` | `adderContract` | the six architectures of adder | 6 bits |
+| `OnesComplementAdder`, subtracting | `adderContract` | the six architectures of adder | 6 bits |
+| `ReadyValidElasticPipeline`: a beat comes out after exactly as many cycles as there are stages; a full pipeline that is not read takes nothing and moves nothing; the count of beats is the number of stages holding one, after a reset and after every cycle from then | `readyValidStageContract` | `ReadyValidRegister` | 1 and 3 stages of 8 bits |
+
+A module that is a cycle late does not meet a contract that is not: the
+check of the submodule fails with the state and input that show it. One
+whose outputs depend on its inputs within the cycle where the reference's
+do not, as `ReadyValidFallThroughBuffer` against the stage, is refused
+before any check, because the component would be written differently
+around it.
+
+What it costs and saves. With the six adders, a 7-bit multiplier took 32 s
+proved as built and 16 s from the contract: 6 s once for the multiplier,
+and for each adder about half a second that the multiplier is the model
+and about a second that the adder adds. Where the component is small it
+costs more than it saves: a 32-bit ones-complement subtraction took 11 s
+as built and 17 s from the contract, and the count of beats in an 8-stage
+pipeline 1.5 s as built and 7 s from the contract, because Lean takes
+about a second to read a model before it proves anything of it and each
+way of building adds a check. What the pipeline gains is not time: its
+theorems no longer depend on how a stage is built, only on the stage being
+shown to behave as the reference.
+
+Pass `plainLocals: true` to the `LeanSynthesizer` where a component holds
+the same module several times. Signals inside a module are often named
+after where it was placed, which makes each placement a definition of its
+own; with plain names the eight stages of that pipeline are one
+definition, and the count of beats proved as built takes 1.5 s and not
+5.9 s.
+
+Limits. A contract stands only for a submodule placed directly in the
 component, so a choice made further down still shows in the model and is
-proved for each. Neither the component nor the submodule may have state,
-and widths must be concrete. And a contract is of a module and not of its
-class: `OnesComplementAdder`, `CompoundAdder` and `SignMagnitudeAdderBase`
-extend `Adder` and do more than add, so `adderContract` applies only to an
+proved for each. Widths must be concrete and the model two-state. A
+reference with state must hold it in registers of its own, and has to
+match the module cycle for cycle, so it cannot yet say "a queue, of
+whatever latency". And a contract is of a module and not of its class:
+`OnesComplementAdder`, `CompoundAdder` and `SignMagnitudeAdderBase` extend
+`Adder` and do more than add, so `adderContract` applies only to an
 `Adder` whose ports are `a`, `b`, `carryIn` and `sum`.
 
 ### Where a proof replaces a simulation
