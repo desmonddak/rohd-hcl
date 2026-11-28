@@ -138,6 +138,13 @@ that configuration on the operands from `sampledOperands`
 spend simulation on what the proof does not cover: other configurations,
 clocked behavior, and other simulators.
 
+A proof at selected widths does not replace an exhaustive parameter sweep.
+The `FloatToFixed` narrowing test still drives every finite input at each
+geometry and checks the outputs that fit. It saves work by computing the
+reference result once per fractional width, then checking its signed range
+at each integer width. Verify the input order, fit decisions, and expected
+bits against the original oracle when making this kind of change.
+
 Compiling for the native backends is most of what their tests cost, so use
 the helpers that share that work rather than calling the tools directly.
 `checkVerilatorVector` in `test/verilator_test_utils.dart` builds the model

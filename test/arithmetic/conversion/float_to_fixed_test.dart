@@ -474,62 +474,71 @@ void main() {
   // double's 52-bit mantissa, so this loop keeps source widths well below
   // that limit rather than exhaustively covering every exponent width.
   //
-  // Every input of every pairing of source format with narrower output
-  // widths: the breadth of configurations that a proof for each cannot
-  // afford. The Lean checks in test/formal/hcl prove a few of them.
+  // Drive every finite encoding at each geometry; check the outputs that fit.
+  // The Lean checks in test/formal/hcl prove specific geometries, not this grid.
   test('FloatToFixed: exhaustive round-trip fp->smallerfx fpv->xpv', () {
     for (var sEW = 2; sEW < 5; sEW++) {
       for (var sMW = 2; sMW < 6; sMW++) {
         FloatingPoint source() =>
             FloatingPoint(exponentWidth: sEW, mantissaWidth: sMW)..put(0);
-        final nominal = FloatToFixed(source());
+        final prototype = source();
+        final nominal = FloatToFixed(prototype);
+        final finite = <({LogicValue bits, double number})>[];
+        for (final negative in [false, true]) {
+          for (var exponent = 0; exponent < (1 << sEW) - 1; exponent++) {
+            for (var mantissa = 0; mantissa < 1 << sMW; mantissa++) {
+              final value = prototype.valuePopulator().ofInts(
+                    exponent,
+                    mantissa,
+                    sign: negative,
+                  );
+              finite.add((bits: value.value, number: value.toDouble()));
+            }
+          }
+        }
         for (var i = 0; i < nominal.fractionWidth - 2; i++) {
           final tN = nominal.fractionWidth - i;
+          // Truncation depends only on the fractional width. Use the full
+          // integer width to compute the truncated result once per input.
+          final scaled = finite.map((value) {
+            final exact = FixedPointValue.populatorWithSignedness(
+              integerWidth: nominal.integerWidth,
+              fractionWidth: tN,
+            ).ofDouble(value.number);
+            return (
+              input: value.bits,
+              integer: exact.toScaledBigInt().significand
+            );
+          }).toList();
           for (var j = 0; j < nominal.integerWidth - 2; j++) {
             final tM = nominal.integerWidth - j;
-            // Each converter has its own input, so that driving it does
-            // not also simulate every converter built before it.
+            // Do not drive converters built for other widths.
             final fp1 = source();
-            final convert = FloatToFixed(
+            final fixed = FloatToFixed(
               fp1,
               integerWidth: tM,
               fractionWidth: tN,
+            ).fixed;
+            expect(
+              (fixed.signed, fixed.integerWidth, fixed.fractionWidth),
+              (true, tM, tN),
             );
-            final fxc = convert.fixed;
-            for (final negate in [false, true]) {
-              for (var e1 = 0; e1 < pow(2, sEW) - 1; e1++) {
-                for (var m1 = 0; m1 < pow(2, sMW); m1++) {
-                  final fv1 = fp1.valuePopulator().ofInts(e1, m1, sign: negate);
-                  fp1.put(fv1.value);
-                  final val = fv1.toDouble();
-                  if (FixedPointValuePopulator.canStore(
-                    val,
-                    signed: true,
-                    integerWidth: tM,
-                    fractionWidth: tN,
-                  )) {
-                    final fx = fxc.valuePopulator().ofDouble(fv1.toDouble());
-
-                    expect(
-                      fxc.fixedPointValue,
-                      equals(fx),
-                      reason: '''
-                    $fx (${fx.toDouble()})
-                    ${fxc.fixedPointValue} (${fxc.fixedPointValue.toDouble()})
-                    $fv1 (${fv1.toDouble()})
-                    sEW=$sEW
-                    sMW=$sMW
-                    e1=$e1
-                    m1=$m1
-                    m=$tM
-                    n=$tN
-                    negate=$negate
-''',
-                    );
-                  } else {
-                    continue;
-                  }
-                }
+            final width = 1 + tM + tN;
+            final boundary = BigInt.one << (width - 1);
+            final minimum = -boundary;
+            for (final row in scaled) {
+              fp1.put(row.input);
+              if (row.integer < minimum || row.integer >= boundary) {
+                continue;
+              }
+              final expected = LogicValue.ofBigInt(row.integer, width);
+              final actual = fixed.value;
+              if (actual != expected) {
+                expect(
+                  actual,
+                  expected,
+                  reason: 'E${sEW}M$sMW input ${row.input} -> Q$tM.$tN',
+                );
               }
             }
           }
