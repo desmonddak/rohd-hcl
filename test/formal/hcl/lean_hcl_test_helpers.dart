@@ -180,6 +180,190 @@ String leanMemoryRead(String definition, Map<String, Logic> ports, String state,
         }
     ].join()}).out.rd_data_0';
 
+/// The rendered ports of a generated transition, in its actual argument order.
+({String binders, String args, String fields, String projections})
+leanCyclePorts(LeanModel model, Module module) {
+  final name = identical(module, model.top)
+      ? model.topName
+      : model.definitionNameOf(module);
+  final identifiers = model.definitions
+      .singleWhere((d) => d.name == name)
+      .result
+      .inputIdentifiers;
+  final ports = [
+    for (final port in module.inputs.entries)
+      (name: identifiers[port.key]!, width: port.value.width),
+  ];
+  return (
+    binders: ports.map((p) => '(${p.name} : BitVec ${p.width})').join(' '),
+    args: ports.map((p) => p.name).join(' '),
+    fields: ports.map((p) => '${p.name} := ${p.name}').join(', '),
+    projections: ports.map((p) => 'i.${p.name}').join(' '),
+  );
+}
+
+/// Definitions used to prove selected associative outputs in either encoding.
+const associativeLookupDefinitions = [
+  'Priority.firstToLast',
+  'selectedIndex',
+  'hit',
+  'List.zipIdx_cons',
+  'List.zipIdx_nil',
+  'List.foldr_cons',
+  'List.foldr_nil',
+  'List.any_cons',
+  'List.any_nil',
+  'id',
+];
+
+/// Certifies the generated associative [module] against the shared table.
+/// Equations are stated at `cycle` and `moore` so a parent can rewrite its
+/// child calls without unfolding their implementations.
+String associativeCertificate(LeanModel model, Module module) {
+  final top = identical(module, model.top)
+      ? model.topName
+      : model.definitionNameOf(module);
+  final (
+    entries,
+    updates,
+    lookups,
+    keyWidth,
+    addressWidth,
+    collision,
+    selection,
+  ) = switch (module) {
+    // Keep a certificate for the legacy API during migration.
+    // ignore: deprecated_member_use_from_same_package
+    Cam<Logic>() => (
+      module.numEntries,
+      module.numWrites,
+      module.numLookups,
+      module.input('lookup_tag_0').width,
+      module.output('lookup_idx_0').width,
+      '.highest',
+      '.lowest',
+    ),
+    ParallelAssociativeMemory() => (
+      module.entryCount,
+      module.numUpdates,
+      module.numLookups,
+      module.keyWidth,
+      module.indexWidth,
+      module.contract.updateCollisionPolicy ==
+              AssociativeUpdateCollisionPolicy.highestPortWins
+          ? '.highest'
+          : '.lowest',
+      module.contract.matchSelection == AssociativeMatchSelection.highestIndex
+          ? '.highest'
+          : '.lowest',
+    ),
+    _ => throw ArgumentError('Expected CAM or parallel associative RTL.'),
+  };
+  final legacy = module is! ParallelAssociativeMemory;
+  final countWidth = module.outputs['valid_count']?.width;
+  final hasMask = module.outputs.containsKey('valid_mask');
+  final hasSideRead = module.outputs.containsKey('side_read_key');
+  final keyField = legacy ? 'd0_' : '${module.name}_storedKey_';
+  final validField = legacy ? 'valid_' : '${module.name}_entryValid_';
+  final write = legacy ? 'wr' : 'update';
+  final address = legacy ? 'idx' : 'index';
+  final key = legacy ? 'tag' : 'key';
+  final validity = legacy ? 'hit' : 'entryValid';
+  final view = '($top.table s)';
+  final ports = leanCyclePorts(model, module);
+  final binders = '(s : $top.State) ${ports.binders}';
+  final cycle = '($top.cycle s ${ports.args})';
+  final out = '$cycle.out';
+  const specStep = 'RohdHcl.Spec.Associative.step';
+  final proof = model.bvDecideTactic(
+    specifications: [
+      '$top.table',
+      '$top.requests',
+      '$top.refStep',
+      specStep,
+      'Entry.write',
+      'matchBits',
+      ...associativeLookupDefinitions,
+      'mask',
+      'validMask',
+      'count',
+      'sideRead',
+      'List.map_cons',
+      'List.map_nil',
+      'List.reverse_cons',
+      'List.reverse_nil',
+      'List.append_assoc',
+      'List.nil_append',
+      'List.cons_append',
+      'List.foldl_cons',
+      'List.foldl_nil',
+      'List.cons.injEq',
+      'Entry.mk.injEq',
+    ],
+  );
+  String update(int p) =>
+      '{ enable := i.${write}_en_$p, address := i.${write}_${address}_$p,\n'
+      '     entry := { key := i.${write}_${key}_$p, '
+      'valid := i.${write}_${validity}_$p } }';
+  String lookup(int p) {
+    final bits =
+        '(matchBits ${legacy ? '1#1' : 'lookup_en_$p'} lookup_${key}_$p $view)';
+    return '''
+theorem $top.lookup_$p $binders :
+    $out.lookup_hit_$p = hit $bits ∧
+    $out.lookup_${address}_$p = selectedIndex $selection $bits${module.outputs.containsKey('lookup_matchVector_$p') ? ' ∧\n    $out.lookup_matchVector_$p = mask $entries $bits' : ''} := by
+  $proof
+''';
+  }
+
+  return '''
+def $top.table (s : $top.State) : List (Entry $keyWidth) :=
+  [${[for (var e = 0; e < entries; e++) '{ key := s.$keyField$e, valid := s.$validField$e }'].join(',\n   ')}]
+
+def $top.requests (i : $top.In) : List (Update $addressWidth $keyWidth) :=
+  [${List.generate(updates, update).join(',\n   ')}]
+
+def $top.refStep (table : List (Entry $keyWidth)) (i : $top.In) :=
+  $specStep $collision i.reset ($top.requests i) table
+
+theorem $top.portStep $binders :
+    $top.table $cycle.next = $top.refStep $view { ${ports.fields} } := by
+  $proof
+
+theorem $top.stepRefines (s : $top.State) (i : $top.In) :
+    $top.table ($top.stepIn s i) = $top.refStep $view i :=
+  $top.portStep s ${ports.projections}
+
+theorem $top.traceRefines (s : $top.State) (inputs : List $top.In) :
+    $top.table ($top.runState s inputs) = inputs.foldl $top.refStep $view := by
+  symm
+  exact List.foldl_hom $top.table (fun s i => ($top.stepRefines s i).symm)
+
+${List.generate(lookups, lookup).join('\n')}
+
+${countWidth == null ? '' : '''
+theorem $top.tracking $binders :
+    $out.valid_count = count $countWidth $view ∧
+    $out.empty = BitVec.ofBool (count $countWidth $view == 0) ∧
+    $out.full = BitVec.ofBool (count $countWidth $view == $entries#$countWidth)${hasMask ? ' ∧\n    $out.valid_mask = validMask $entries $view' : ''} := by
+  $proof
+'''}
+
+${hasMask ? '''
+theorem $top.mooreValidity (s : $top.State) :
+    ($top.moore s).valid_mask = validMask $entries $view := by
+  $proof
+''' : ''}
+
+${hasSideRead ? '''
+theorem $top.indexedRead $binders :
+    $out.side_read_key = sideRead Entry.key side_read_index $view ∧
+    $out.side_read_valid = sideRead Entry.valid side_read_index $view := by
+  $proof
+''' : ''}
+''';
+}
+
 /// Occupancy of a FIFO of [capacity] from the ring pointers and full bit.
 String leanFifoCount(String state, int capacity, int countWidth) =>
     '(if $state.full = 1#1 then $capacity#$countWidth else '

@@ -51,6 +51,11 @@ def step (priority : Priority) (reset : BitVec 1) (updates : List (Update i w))
     { key := if reset = 1 then 0 else written.key
       valid := if reset = 1 then 0 else written.valid }
 
+theorem step_disabled (priority : Priority) (entries : List (Entry w))
+    (address : BitVec i) (entry : Entry w) :
+    step priority 0 [⟨0, address, entry⟩] entries = entries := by
+  cases priority <;> simp [step, Priority.firstToLast, Entry.write]
+
 /-- Combinational lookup observes the state before the sampling edge.
 Calling it on the next state exposes the newly committed updates. -/
 def matchBits (enable : BitVec 1) (key : BitVec w) (entries : List (Entry w)) : List Bool :=
@@ -67,6 +72,9 @@ def selectedIndex (priority : Priority) (bits : List Bool) : BitVec i :=
 /-- Pack entry zero into bit zero, for match and validity vectors. -/
 def mask (width : Nat) (bits : List Bool) : BitVec width :=
   bits.foldr (fun b word => (word <<< (1 : Nat)) ||| (bif b then 1 else 0)) 0
+
+def validMask (width : Nat) (entries : List (Entry w)) : BitVec width :=
+  mask width (entries.map fun e => e.valid == 1)
 
 def count (width : Nat) (entries : List (Entry w)) : BitVec width :=
   entries.foldl (fun n e => n + e.valid.setWidth width) 0

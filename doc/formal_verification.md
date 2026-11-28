@@ -616,6 +616,34 @@ lookup results must be compared with the post-edge table. These proofs
 do not certify the Dart or SystemC models, other port geometries, or
 registered and ready/valid timing policies.
 
+#### A blocking cache from its memory and replacement laws
+
+The [blocking cache specification](../lean/RohdHcl/Spec/BlockingCache.lean)
+uses the associative table for tags, indexed storage for data, and a
+round-robin cursor that advances only when an allocation commits. The
+[cache proofs](../test/formal/hcl/lean_hcl_cache_test.dart) first certify the
+ports used on the actual `ParallelAssociativeMemory`, `RegisterFile`, and
+`RoundRobinReplacement` children. The parent proofs keep those generated
+child implementations opaque and rewrite their port calls using the
+certified laws. Both read-during-fill modes use the same child proofs.
+
+Lean checks every one-cycle observation and state transition. A fill hit
+writes the matched way without evicting or advancing the cursor. A miss
+prefers an invalid way; if all ways are valid, the old victim is offered
+and lookups are blocked. While the fill is held and the eviction consumer
+is not ready, the tag and data contents and the cursor do not change, and
+the same victim is offered on the next cycle. An accepted fill commits its
+tag and data to the same way. The old-data mode reads before the edge; the
+forwarding mode may return the incoming data in that cycle. An enabled,
+unblocked lookup of that block after the edge sees the committed data in
+both modes.
+
+The proof covers arbitrary-length traces at one concrete geometry: a
+single set with two ways, one lookup and one fill port, 2-bit block
+addresses and 3-bit payloads. It assumes known bits and synchronous
+sampling; it does not certify other geometries, tree pseudo-LRU,
+buffered evictions, or software models.
+
 Limits of generated reference substitution. A contract stands only for a
 submodule placed directly in the component, so a choice made further down
 still shows in the model and is proved for each. Widths must be concrete and

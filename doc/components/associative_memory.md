@@ -172,6 +172,11 @@ The fill port's eviction signals describe the cache's existing fill/eviction
 handshake; grouping them in a pair interface does not make the eviction an
 independently buffered ready/valid channel.
 
+The [blocking cache proof](../formal_verification.md#a-blocking-cache-from-its-memory-and-replacement-laws)
+checks this timing for both read-during-fill modes in a two-way round-robin
+cache, including that a blocked eviction leaves the victim and replacement
+state unchanged while the producer holds its fill request.
+
 For a tiny block buffer, reset a two-way, one-set `Cache`, then offer a fill for
 address 5 and data `0x12`. After `fill.valid && fill.ready` transfers on an
 edge, an enabled lookup of address 5 reports a hit and `0x12`. Filling a third
