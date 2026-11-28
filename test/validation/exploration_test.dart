@@ -51,6 +51,7 @@ void main() {
     final reports = await explore([
       '--out',
       out.path,
+      '--reuse-stimulus',
       '--jobs',
       '1',
       '--budget',

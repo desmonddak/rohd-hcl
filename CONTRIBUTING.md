@@ -173,6 +173,17 @@ time allowed for each class, and class names as arguments limit the run to
 those. Results are recorded as for the other checks, so a second run makes
 only the checks that have changed.
 
+For deterministic signature builds, `--reuse-stimulus` reuses a compiled
+exploration worker and looks up ROHD observations before driving the
+simulator. The observations are keyed by the exact construction, the
+closed RTL fingerprint, and the Dart sources and dependency resolution.
+The Icarus and Lean comparisons retain their own independent keys. This
+opt-in does not skip elaboration, use Confapp examples as cache evidence,
+or extend coverage beyond the recorded stimulus. Leave it off when
+component behavior depends on untracked runtime inputs, such as external
+files. `ROHD_IGNORE_CACHE=1` controls lookup as for the other recorded
+results.
+
 A report is facts and no score. What helps it most:
 
 - Reject arguments that a component does not support with an `ArgumentError`,
