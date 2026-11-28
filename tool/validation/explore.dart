@@ -84,6 +84,8 @@ String generateExploration() {
       'ROHD-HCL',
       '--exclude',
       '/component_config/',
+      // Only compiled, and formatting it takes about a minute.
+      '--no-format',
       'lib'
     ], 'Generating the signatures of the classes of module');
     File('$builders.from').writeAsStringSync(sources);
