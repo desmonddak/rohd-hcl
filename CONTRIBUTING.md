@@ -125,6 +125,37 @@ before the source file, to use a `<systemc>` header precompiled once under
 `tmp_test/systemc_pch`. Run a tool's `main` in the test rather than starting
 `dart run`, which compiles the tool again each time.
 
+Every class of module can be explored with nothing written for it:
+
+```shell
+dart run tool/validation/explore.dart
+```
+
+This builds each class with arguments made up from its constructor's
+signature, varies each parameter, divides the configurations that build into
+regions in which the generator produced one design, and for one
+configuration of each region compares ROHD's simulation with the generated
+SystemVerilog in Icarus Verilog and with a Lean model, on inputs made up
+from the ports. A class that cannot be built from its signature, because it
+needs a function or a value that cannot be made up, is examined as its
+`Configurator` builds it. The reports are written to `build/exploration`:
+one page for each class and an index. `--budget` and `--elaboration` set the
+time allowed for each class, and class names as arguments limit the run to
+those. Results are recorded as for the other checks, so a second run makes
+only the checks that have changed.
+
+A report is facts and no score. What helps it most:
+
+- Reject arguments that a component does not support with a
+  `RohdHclException`, so that what it supports can be told from what breaks
+  it: the report counts the two apart.
+- Name a clock `clk` or `clock`, or end its name with one of those, and a
+  reset likewise with `reset` or `rst`: that is how they are told from data.
+- A `Configurator` is the example for a class that cannot be made up.
+
+The exploration checks that three accounts of a component agree, not that
+any is right: tests and proofs do that.
+
 A component stays connected to the signals it was built on. When a loop, or
 the tests of a group, build one component after another on the same input
 signals, driving those signals simulates every component built so far. Give
