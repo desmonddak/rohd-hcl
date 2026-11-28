@@ -457,6 +457,7 @@ several ways.
 | --- | --- | --- | --- |
 | `CompressionTreeMultiplier` | `adderContract` | the six architectures of adder | 6 bits |
 | `OnesComplementAdder`, subtracting | `adderContract` | the six architectures of adder | 6 bits |
+| `FloatingPointAdderSinglePath`, round to nearest even | `adderContract` below the carry-select and ones-complement wrappers | the six architectures of the inner adder | E2M3 |
 | `ReadyValidElasticPipeline`: a beat comes out after exactly as many cycles as there are stages; a full pipeline that is not read takes nothing and moves nothing; the count of beats is the number of stages holding one, after a reset and after every cycle from then | `readyValidStageContract` | `ReadyValidRegister` | 1 and 3 stages of 8 bits |
 | `Fifo`: see below | `storageContract` | `RegisterFile` | 1, 2, 3, 5, 8 and 32 entries of 8 bits |
 
@@ -466,6 +467,24 @@ whose outputs depend on its inputs within the cycle where the reference's
 do not, as `ReadyValidFallThroughBuffer` against the stage, is refused
 before any check, because the component would be written differently
 around it.
+
+#### Reusing a contract below the first level
+
+Pass `recursive: true` to `LeanModel.abstracted` to look for matching
+contracts through combinational children. In the single-path
+floating-point adder, the same integer `adderContract` applies behind the
+carry-select and ones-complement wrappers; neither wrapper needs a new
+contract. The six inner architectures generate identical normalized
+Lean definitions, so the E2M3 nearest-even theorem is checked once.
+The links unfold the affected wrappers' wiring, not the contracted
+leaves. A separate leaf check still rejects an incorrect replacement
+even when the parent theorem is already cached.
+
+The search stops at a matching contract or at an unmatched stateful
+child. The top may have state, and direct stateful reference contracts
+work as before. Use `plainLocals: true` when implementation-dependent
+signal names would otherwise make equivalent wrappers differ. Changing
+the wrapper logic itself can still change the normalized model.
 
 What it costs and saves. With the six adders, a 7-bit multiplier took 32 s
 proved as built and 16 s from the contract: 6 s once for the multiplier,
@@ -673,11 +692,9 @@ addresses and 3-bit payloads. It assumes known bits and synchronous
 sampling; it does not certify other geometries, tree pseudo-LRU,
 buffered evictions, or software models.
 
-Limits of generated reference substitution. A contract stands only for a
-submodule placed directly in the component, so a choice made further down
-still shows in the model and is proved for each. Widths must be concrete and
-the model two-state. A reference with state must hold it in registers of
-its own, and has to
+Limits of generated reference substitution. Widths must be concrete and
+the model two-state. Nested descent does not pass through stateful
+children. A stateful reference must hold state in registers of its own and
 match the module cycle for cycle, so it cannot yet say "a queue, of
 whatever latency". And a contract is of a module and not of its class:
 `OnesComplementAdder`, `CompoundAdder` and `SignMagnitudeAdderBase` extend

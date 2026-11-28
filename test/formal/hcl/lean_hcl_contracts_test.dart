@@ -104,6 +104,69 @@ void main() {
               specifications: const ['signedValue']),
           1);
     });
+
+    test(
+      'single-path float addition reuses the nested adder contract',
+      () async {
+        FloatingPoint operand() =>
+            FloatingPoint(exponentWidth: 2, mantissaWidth: 3);
+        final variants = _withEachAdder(
+          (adder) => FloatingPointAdderSinglePath(
+            operand(),
+            operand(),
+            adderGen: (a, b, {carryIn, name = 'adder'}) =>
+                adder(a, b, carryIn: carryIn),
+          ),
+        );
+        final checks = LeanChecks();
+        final physical = <String>{};
+        List<String>? shared;
+        for (final MapEntry(key: tag, value: build) in variants.entries) {
+          await Simulator.reset();
+          final module = build();
+          await module.build();
+          final hardware = LeanModel(
+            module,
+            synthesizer: LeanSynthesizer(library: 'RohdHcl', plainLocals: true),
+            name: 'SinglePathNested_$tag',
+          );
+          physical.add(hardware.topDefinition.contentHash);
+          final model = await hardware.abstracted(
+            [adderContract],
+            recursive: true,
+            name: 'SinglePathNested_E2M3',
+          );
+          expect(
+            model.opened.any((cut) => !module.subModules.contains(cut.module)),
+            isTrue,
+            reason: 'Nested adder in $tag',
+          );
+          final definitions = model.definitions.map((d) => d.source).toList();
+          if (shared == null) {
+            shared = definitions;
+            final t = model.topName;
+            checks.add(
+              model,
+              '''
+${model.sampledGuards()}
+theorem ${t}_rounds (a b : BitVec 6) :
+    FP.meets 2 3 ($t a b).sum (FP.add 2 3 2 3 7 .nearestEven a b) = true := by
+  float_unfold
+  ${model.bvDecideTactic()}
+''',
+              suffix: 'Claim',
+              imports: const ['RohdHcl.Spec'],
+              opens: const ['RohdHcl.Spec'],
+            );
+          } else {
+            expect(definitions, shared, reason: 'Nested definitions for $tag');
+          }
+          checks.addContractChecks(model);
+        }
+        expect(physical.length, greaterThan(1));
+        await checks.run();
+      },
+    );
   });
 
   group('a ready/valid pipeline, from the contract of its stages', () {
