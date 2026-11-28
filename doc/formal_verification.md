@@ -558,6 +558,35 @@ physical storage; the generated implementations are certified at
 these concrete geometries. This is a theorem-based proof in Lean,
 not automatic substitution of a reference through `LeanModel.abstracted`.
 
+#### Comparing queue streams without fixing latency
+
+The [stream contract](../lean/RohdHcl/Spec/ReadyValid.lean) counts a beat
+only when both `valid` and `ready` are high at the sampling edge. Starting
+after a synchronous reset or flush, on every finite prefix before the next
+clear, Lean proves:
+
+```text
+delivered beats ++ retained beats = accepted beats
+```
+
+The indexed FIFO laws give this equation on one edge, including a full
+replacement and an empty fall-through transfer. Induction extends it to
+arbitrarily many edges, with no restriction on backpressure. Once both
+queues are empty, equal accepted streams imply equal delivered streams;
+the runs may differ in length and in when either handshake occurs. A
+clear starts a new epoch: the equation does not count transfers on a
+reset or flush edge or promise to retain discarded beats.
+
+The [wrapper checks](../test/formal/hcl/lean_hcl_fifo_contract_test.dart)
+use the same stream contract for the two legacy admission policies and
+the registered and fall-through rings at the geometries above. They also
+prove that those queues empty within their depth in cycles when no input
+is offered, the consumer is continuously ready, and clear is inactive.
+An empty-queue witness delivers the same beat on the accepting edge in
+fall-through mode and one edge later in registered mode. This is
+known-bit stream equivalence, not cycle-for-cycle interchangeability or
+a progress guarantee under arbitrary stalls.
+
 #### Sharing FIFO pointer arithmetic
 
 [`ringSuccessor`](../lean/RohdHcl/Spec/Fifo.lean) advances once and wraps at

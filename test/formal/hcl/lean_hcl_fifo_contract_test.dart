@@ -3,7 +3,7 @@
 //
 // lean_hcl_fifo_contract_test.dart
 // Checks the action-driven FIFO contract and uses it to prove ready/valid
-// adapters without unfolding the FIFO in the wrapper proofs.
+// adapters and their ordered streams without unfolding the FIFO.
 //
 // 2026 November 28
 // Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
@@ -22,7 +22,7 @@ import 'package:test/test.dart';
 import 'lean_hcl_test_helpers.dart';
 
 const _width = 4;
-const _imports = ['RohdHcl.Spec.Fifo'];
+const _imports = ['RohdHcl.Spec.ReadyValid'];
 const _opens = ['RohdHcl.Spec'];
 
 /// Lean witnesses of the ordered-content view of the FIFO actually built
@@ -149,6 +149,13 @@ String _fromFifoContract(LeanModel model, Fifo<Logic> fifo) {
   final nextQualifiers = controls.map((p) => "$p'").join(' ');
   final followingOut = "($top.out $stalled $nextQualifiers d' v' r')";
   final portsOfInput = controls.map((p) => 'i.$p').join(' ');
+  final clearInput = ring ? 'i.reset ||| i.flush' : 'i.reset';
+  final edgeArgs =
+      '$portsOfInput i.upstream_valid i.downstream_ready '
+      'i.upstream_d';
+  final edgePorts =
+      '$portsOfInput i.upstream_d i.upstream_valid '
+      'i.downstream_ready';
   final status = queue == null
       ? ''
       : '''
@@ -228,6 +235,12 @@ ${ring ? '''
   exact h.cleared ..
 '''}
 
+theorem $top.legal (h : $contract) (s : $top.State) $input
+    (hs : $sound s) : actionAllowed $cap $used $bypass $push $pop := by
+  have bound := h.bounded $s ${ring ? 'hs.1' : 'hs'}
+  simp only [actionAllowed, $top.ready, $top.offer]
+  bv_decide
+
 /-- With no reset, transfers obey the FIFO contract, including all
 retained items, and preserve the wrapper invariant. -/
 theorem $top.advance (h : $contract) (s : $top.State) $input
@@ -236,10 +249,7 @@ theorem $top.advance (h : $contract) (s : $top.State) $input
   have ⟨_, _, hstep, ${ring ? '_, hocc' : '_'}⟩ :=
     $top.wiring h s $qualifiers v r d hs
   have good : $view.sound $s := ${ring ? 'hs.1' : 'hs'}
-  have bound := h.bounded $s good
-  have allowed : actionAllowed $cap $used $bypass $push $pop := by
-    simp only [actionAllowed, $top.ready, $top.offer]
-    bv_decide
+  have allowed := $top.legal h s $qualifiers v r d hs
   have moved : $view.Advances $s $nextCore $push $pop d := by
     rw [hstep, hr]
     exact h.advance $s clk $push d $pop good allowed
@@ -318,13 +328,120 @@ theorem $top.reachable (h : $contract) (s : $top.State)
     exact ($top.advance h q $portsOfInput
       i.upstream_valid i.downstream_ready i.upstream_d good active).1
 
+def $top.stream : ReadyValidStream $top.State $top.In (BitVec $width) where
+  sound := $sound
+  contents := fun s => $view.contents s.$field
+  clear := fun i => $clearInput
+  step := $top.stepIn
+  accept s i :=
+    transferred (i.upstream_valid &&& ($top.cycleIn s i).out.upstream_ready) i.upstream_d
+  deliver s i :=
+    let o := ($top.cycleIn s i).out
+    transferred (o.downstream_valid &&& i.downstream_ready) o.downstream_d
+
+theorem $top.streamContract (h : $contract) : StreamContract $top.stream := by
+  constructor
+  case clears =>
+    intro s i clearing
+    have ⟨sound, empty⟩ := $top.cleared h s $edgeArgs clearing
+    exact ⟨sound, ($view.contents_eq_nil _).mpr empty⟩
+  case conserves =>
+    intro s i sound active
+    have wires := $top.wiring h s $edgeArgs sound
+    have ⟨good, moved⟩ := $top.advance h s $edgeArgs sound active
+    have legal := $top.legal h s $edgeArgs sound
+    refine ⟨good, ?_⟩
+    let o := $top.out s $edgePorts
+    change transferred (o.downstream_valid &&& i.downstream_ready) o.downstream_d ++
+      $view.contents ($top.step s $edgePorts).$field =
+        $view.contents $s ++ transferred (i.upstream_valid &&& o.upstream_ready) i.upstream_d
+    dsimp only [o]
+    rw [wires.1, wires.2.1]
+    apply moved.conserves (by decide : 0 < $countWidth) legal
+    intro fire
+    apply $top.delivers h s $edgeArgs sound
+    rw [wires.1]
+    bv_decide
+
+theorem $top.drains (h : $contract) (s : $top.State) (i : $top.In)
+    (sound : $sound s) (active : $top.stream.clear i = 0#1)
+    (idle : i.upstream_valid = 0#1) (ready : i.downstream_ready = 1#1) :
+    $top.stream.contents ($top.runState s (List.replicate ${fifo.depth} i)) = [] := by
+  have size : ($top.stream.contents s).length ≤ ${fifo.depth} := by
+    change ($view.contents $s).length ≤ ${fifo.depth}
+    rw [FifoView.length_contents]
+    exact BitVec.le_def.mp (h.bounded $s ${ring ? 'sound.1' : 'sound'})
+  have noAccept (s : $top.State) : $top.stream.accept s i = [] := by
+    simp only [$top.stream, idle, BitVec.zero_and, transferred] <;> rfl
+  have takesOne (s : $top.State) (sound : $sound s)
+      (nonempty : $top.stream.contents s ≠ []) : ($top.stream.deliver s i).length = 1 := by
+    have present : $used ≠ 0 := by
+      intro empty
+      exact nonempty (($view.contents_eq_nil _).mpr empty)
+    have wires := $top.wiring h s $edgeArgs sound
+    let o := $top.out s $edgePorts
+    have fire : o.downstream_valid &&& i.downstream_ready = 1#1 := by
+      dsimp only [o]
+      rw [wires.1, ready]
+      simp only [$top.offer, idle]
+      bv_decide
+    change (transferred (o.downstream_valid &&& i.downstream_ready) o.downstream_d).length = 1
+    rw [length_transferred, fire] <;> rfl
+  apply List.length_eq_zero_iff.mp
+  change ($top.stream.contents ($top.stream.run s (List.replicate ${fifo.depth} i))).length = 0
+  rw [($top.streamContract h).drainLength s i _ sound active noAccept takesOne]
+  exact Nat.sub_eq_zero_of_le size
+
 abbrev $top.checkedWiring := $top.wiring $core.meets
 abbrev $top.checkedClear := $top.cleared $core.meets
 abbrev $top.checkedAdvance := $top.advance $core.meets
 abbrev $top.checkedDelivery := $top.delivers $core.meets
 abbrev $top.checkedStall := $top.stall $core.meets
 abbrev $top.checkedReachability := $top.reachable $core.meets
+abbrev $top.checkedStream := $top.streamContract $core.meets
+abbrev $top.checkedDrain := $top.drains $core.meets
 end
+''';
+}
+
+/// Same accepted beats after independent clear and drain, without matching
+/// the times of the input or output handshakes.
+String _compareStreams(LeanModel left, LeanModel right) {
+  final l = left.topName;
+  final r = right.topName;
+  return '''
+theorem sameDeliveredStream (l : $l.State) (r : $r.State)
+    (lc : $l.In) (rc : $r.In) (li : List $l.In) (ri : List $r.In)
+    (lclear : $l.stream.clear lc = 1#1) (rclear : $r.stream.clear rc = 1#1)
+    (lactive : ∀ i ∈ li, $l.stream.clear i = 0#1)
+    (ractive : ∀ i ∈ ri, $r.stream.clear i = 0#1) :
+    let ls := $l.stepIn l lc
+    let rs := $r.stepIn r rc
+    let lt := $l.stream.trace ls li
+    let rt := $r.stream.trace rs ri
+    $l.stream.contents ($l.runState ls li) = [] →
+    $r.stream.contents ($r.runState rs ri) = [] →
+    lt.accepted = rt.accepted → lt.delivered = rt.delivered := by
+  dsimp only
+  intro lempty rempty same
+  have hl := $l.checkedStream.deliveredWhenDrained l lc li lclear lactive lempty
+  have hr := $r.checkedStream.deliveredWhenDrained r rc ri rclear ractive rempty
+  exact hl.trans (same.trans hr.symm)
+''';
+}
+
+/// A reset-to-transfer trace distinguishing immediate and registered delivery.
+String _emptyLatencyWitness(LeanModel model, {required bool bypass}) {
+  final top = model.topName;
+  return '''
+def $top.offerBeat : $top.In :=
+  { clk := 1, reset := 0, flush := 0, upstream_d := 9, upstream_valid := 1, downstream_ready := 1 }
+def $top.start := $top.stepIn $top.init { $top.offerBeat with reset := 1 }
+def $top.first := $top.stream.trace $top.start [$top.offerBeat]
+#guard $top.first.accepted == [9#$_width]
+#guard $top.first.delivered == ${bypass ? '[9#$_width]' : '[]'}
+#guard ($top.stream.trace $top.start
+  [$top.offerBeat, { $top.offerBeat with upstream_valid := 0 }]).delivered == [9#$_width]
 ''';
 }
 
@@ -369,42 +486,74 @@ void main() {
     final replacing = await _model(_legacy(replace: true), 'ReplacingFifo');
     final first = conservative.top.subModules.whereType<Fifo<Logic>>().single;
     final second = replacing.top.subModules.whereType<Fifo<Logic>>().single;
-    expect(conservative.definitionNameOf(first),
-        replacing.definitionNameOf(second));
-    await (LeanChecks()
-          ..add(
-              conservative,
-              '''
+    expect(
+      conservative.definitionNameOf(first),
+      replacing.definitionNameOf(second),
+    );
+    await (LeanChecks()..add(
+          conservative,
+          '''
 ${_fifoCertificate(conservative, first)}
 ${_fromFifoContract(conservative, first)}
 ${_fromFifoContract(replacing, second)}
+${_compareStreams(conservative, replacing)}
 ''',
-              others: [replacing],
-              imports: _imports,
-              opens: _opens))
+          others: [replacing],
+          imports: _imports,
+          opens: _opens,
+        ))
         .run();
   });
 
-  for (final (depth, policy) in [
-    (1, ReadyValidQueuePolicy.registered),
-    (3, ReadyValidQueuePolicy.registered),
-    (3, ReadyValidQueuePolicy.fallThrough),
-  ]) {
-    test('ring queue ${policy.name}, depth $depth, refines the FIFO contract',
-        () async {
-      final model =
-          await _model(_ring(depth, policy), 'Ring_${policy.name}_D$depth');
-      final fifo = model.top.subModules.whereType<Fifo<Logic>>().single;
-      await (LeanChecks()
-            ..add(
-                model,
-                '''
+  test('one-entry registered ring queue refines the FIFO contract', () async {
+    final model = await _model(
+      _ring(1, ReadyValidQueuePolicy.registered),
+      'RingReg1',
+    );
+    final fifo = model.top.subModules.whereType<Fifo<Logic>>().single;
+    await (LeanChecks()..add(
+          model,
+          '''
 ${_fifoCertificate(model, fifo)}
 ${_fromFifoContract(model, fifo)}
 ''',
-                imports: _imports,
-                opens: _opens))
+          imports: _imports,
+          opens: _opens,
+        ))
+        .run();
+  });
+
+  test(
+    'registered and fall-through rings deliver the same stream after drain',
+    () async {
+      final registered = await _model(
+        _ring(3, ReadyValidQueuePolicy.registered),
+        'RingReg3',
+      );
+      final fallThrough = await _model(
+        _ring(3, ReadyValidQueuePolicy.fallThrough),
+        'RingFall3',
+      );
+      final regCore = registered.top.subModules.whereType<Fifo<Logic>>().single;
+      final fallCore = fallThrough.top.subModules
+          .whereType<Fifo<Logic>>()
+          .single;
+      await (LeanChecks()..add(
+            registered,
+            '''
+${_fifoCertificate(registered, regCore)}
+${_fifoCertificate(fallThrough, fallCore)}
+${_fromFifoContract(registered, regCore)}
+${_fromFifoContract(fallThrough, fallCore)}
+${_compareStreams(registered, fallThrough)}
+${_emptyLatencyWitness(registered, bypass: false)}
+${_emptyLatencyWitness(fallThrough, bypass: true)}
+''',
+            others: [fallThrough],
+            imports: _imports,
+            opens: _opens,
+          ))
           .run();
-    });
-  }
+    },
+  );
 }

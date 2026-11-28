@@ -158,6 +158,10 @@ final queue = ReadyValidQueue<Logic>(
 );
 ```
 
+The [Lean stream proof](../formal_verification.md#comparing-queue-streams-without-fixing-latency)
+checks that the ring policies preserve the same order at the tested
+geometries, even though their transfers can occur on different edges.
+
 ## Legacy ReadyValidFifo
 
 `ReadyValidFifo` is deprecated but remains available for compatibility. For new
