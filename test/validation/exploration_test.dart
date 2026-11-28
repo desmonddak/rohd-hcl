@@ -51,6 +51,7 @@ void main() {
     final reports = await explore([
       '--out',
       out.path,
+      '--reuse-discovery',
       '--reuse-stimulus',
       '--jobs',
       '1',
@@ -103,5 +104,21 @@ void main() {
     final tree = byName['ReductionTree']!;
     expect(tree.fromSignature, isFalse);
     expect(tree.obstacle, 'a function is needed at operation');
+
+    final cached = (await explore([
+      '--out',
+      out.path,
+      '--jobs',
+      '1',
+      '--reuse-discovery',
+      '--budget',
+      '0',
+      '--no-lean',
+      'RippleCarryAdder',
+    ])).single;
+    expect(cached.reusedDiscovery, isTrue);
+    expect(cached.regions.map((r) => r.toJson()),
+        adder.regions.map((r) => r.toJson()));
+    expect(cached.outcomes.keys, [CheckOutcome.pending]);
   });
 }

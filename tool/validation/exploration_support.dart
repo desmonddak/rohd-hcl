@@ -57,6 +57,7 @@ Future<void> exploreShare(
   var lean = true;
   var systemVerilog = true;
   String? simulationSources;
+  String? discoverySources;
   var share = (0, 1);
   final skip = <String>{};
   final only = <String>{};
@@ -79,6 +80,8 @@ Future<void> exploreShare(
         systemVerilog = false;
       case '--stimulus-code':
         simulationSources = arguments[++index];
+      case '--discovery-code':
+        discoverySources = arguments[++index];
       default:
         only.add(arguments[index]);
     }
@@ -98,7 +101,10 @@ Future<void> exploreShare(
       progress: (name) => stdout.writeln('$exploringPrefix$name')).explore([
     for (final (index, signature) in wanted.indexed)
       if (index % share.$2 == share.$1) signature
-  ], examples: hclExamples(), simulationSources: simulationSources);
+  ],
+      examples: hclExamples(),
+      simulationSources: simulationSources,
+      discoverySources: discoverySources);
   ComponentReport.write(reports, Directory(out));
   exit(0);
 }

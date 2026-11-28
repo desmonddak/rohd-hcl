@@ -186,6 +186,7 @@ Future<List<ComponentReport>> explore(List<String> arguments) async {
   var jobs = (Platform.numberOfProcessors ~/ 2).clamp(1, 16);
   var stall = 600;
   var reuseStimulus = false;
+  var reuseDiscovery = false;
   // What is passed on to each process.
   final passed = <String>[];
   for (var index = 0; index < arguments.length; index++) {
@@ -198,6 +199,8 @@ Future<List<ComponentReport>> explore(List<String> arguments) async {
         stall = int.parse(arguments[++index]);
       case '--reuse-stimulus':
         reuseStimulus = true;
+      case '--reuse-discovery':
+        reuseDiscovery = true;
       case '--budget' || '--elaboration' || '--skip':
         passed.addAll([arguments[index], arguments[++index]]);
       default:
@@ -209,9 +212,12 @@ Future<List<ComponentReport>> explore(List<String> arguments) async {
   // Lean process of its own, and writes its reports where they are read
   // from here.
   var program = generateExploration();
-  if (reuseStimulus) {
+  if (reuseStimulus || reuseDiscovery) {
     final sources = _simulationSources(program);
-    passed.addAll(['--stimulus-code', sources]);
+    passed.addAll([
+      if (reuseStimulus) ...['--stimulus-code', sources],
+      if (reuseDiscovery) ...['--discovery-code', sources],
+    ]);
     program = _compiledWorker(program, sources);
   }
   final processes = await Future.wait([
@@ -296,6 +302,8 @@ Future<List<ComponentReport>> explore(List<String> arguments) async {
 /// - `--reuse-stimulus`: reuse the compiled worker and ROHD observations for
 ///   exact signature builds with unchanged code and RTL. Use only with fixed
 ///   external inputs.
+/// - `--reuse-discovery`: reuse completed signature sweeps and the compiled
+///   worker when their sources and settings match. Backend checks are separate.
 ///
 /// With class names, only those are explored.
 Future<void> main(List<String> arguments) async {

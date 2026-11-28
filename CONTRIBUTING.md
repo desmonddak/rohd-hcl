@@ -177,12 +177,23 @@ For deterministic signature builds, `--reuse-stimulus` reuses a compiled
 exploration worker and looks up ROHD observations before driving the
 simulator. The observations are keyed by the exact construction, the
 closed RTL fingerprint, and the Dart sources and dependency resolution.
-The Icarus and Lean comparisons retain their own independent keys. This
-opt-in does not skip elaboration, use Confapp examples as cache evidence,
-or extend coverage beyond the recorded stimulus. Leave it off when
+The Icarus and Lean comparisons retain their own independent keys. A Lean
+translation is skipped only if the exact prepared check still has a
+passing record under the current Lean sources and toolchain. This opt-in
+does not skip elaboration by itself, use Confapp examples as cache
+evidence, or extend coverage beyond the recorded stimulus. Leave it off when
 component behavior depends on untracked runtime inputs, such as external
 files. `ROHD_IGNORE_CACHE=1` controls lookup as for the other recorded
 results.
+
+`--reuse-discovery` skips an already completed signature sweep when the
+same sources, builder, and discovery settings are in use. The report
+marks the recorded configurations and regions as reused. It rebuilds
+their representative and edge points for the requested backend checks,
+with their own budget; the record supplies no check outcomes. A sweep
+that exhausted its elaboration time or encountered a build fault is not
+stored. As with stimulus reuse, use this only for deterministic builders
+with known external inputs, not Confapp examples.
 
 A report is facts and no score. What helps it most:
 
