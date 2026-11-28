@@ -40,6 +40,11 @@ const leanExhaustiveInputBits = 10;
 /// also replayed through the generated SystemVerilog in Icarus Verilog.
 /// [satSeconds] bounds each SAT search.
 ///
+/// The claims are stated with ROHD's integer specifications in scope. Name
+/// in [imports] and [opens] what else they need, such as `RohdHcl.Spec` for
+/// floating point: a check is made again when a file it imports changes,
+/// so claims that do not import a specification are not disturbed by it.
+///
 /// With [refutedBy], Lean must instead reject every claim with a message
 /// containing it: a check that the claims could have failed.
 Future<void> proveLeanClaims(
@@ -50,6 +55,8 @@ Future<void> proveLeanClaims(
   bool systemVerilog = false,
   int satSeconds = 10,
   String? refutedBy,
+  List<String> imports = const ['Rohd.Spec.Arith'],
+  List<String> opens = const ['Rohd.Spec'],
 }) async {
   final checks = LeanChecks();
   for (final claim in claims) {
@@ -72,13 +79,15 @@ Future<void> proveLeanClaims(
         .bvDecideTactic(specifications: specifications)
         .replaceAll(
             ' bv_decide', ' bv_decide (config := { timeout := $satSeconds })');
-    checks.add(model, '''
+    checks.add(
+        model,
+        '''
 $guards
 theorem ${model.topName}_correct ${claim.statement(model.topName)} := by
   ${unfold.isEmpty ? '' : '$unfold\n  '}$decide
 ''',
-        imports: const ['RohdHcl.Spec'],
-        opens: const ['Rohd.Spec', 'RohdHcl.Spec']);
+        imports: imports,
+        opens: opens);
   }
   if (refutedBy == null) {
     await checks.run();

@@ -27,11 +27,10 @@ LeanSynthesizer _synthesizer(
         invalidConstantsAsZero: invalidConstantsAsZero,
         genericWidths: genericWidths);
 
-/// Proves [body] about [model] with the HCL specification library in scope.
+/// Proves [body] about [model] with the integer specifications in scope.
 Future<void> _prove(LeanModel model, String body) =>
     expectLeanProofs(model, body,
-        imports: const ['RohdHcl.Spec'],
-        opens: const ['Rohd.Spec', 'RohdHcl.Spec']);
+        imports: const ['Rohd.Spec.Arith'], opens: const ['Rohd.Spec']);
 
 ReadyValidElasticPipeline<Logic> _elasticPipeline(int width) =>
     ReadyValidElasticPipeline(

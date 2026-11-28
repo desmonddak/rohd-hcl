@@ -66,7 +66,9 @@ Future<void> _prove(List<LeanClaim> claims,
         unfold: specified ? 'float_unfold' : '',
         systemVerilog: systemVerilog,
         satSeconds: satSeconds,
-        refutedBy: refutedBy);
+        refutedBy: refutedBy,
+        imports: const ['RohdHcl.Spec'],
+        opens: const ['Rohd.Spec', 'RohdHcl.Spec']);
 
 final _adders = <String,
     FloatingPointAdder Function(FloatingPoint a, FloatingPoint b,
