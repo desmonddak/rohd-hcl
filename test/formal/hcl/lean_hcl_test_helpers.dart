@@ -20,26 +20,6 @@ typedef LeanClaim = ({
   String Function(String top) statement,
 });
 
-/// What may be relied on of an [Adder] that only adds: its sum is that of
-/// its operands and its carry in, in one bit more than they have.
-///
-/// Some classes that extend [Adder] have more ports and do more, such as
-/// [OnesComplementAdder], which can subtract, and [CompoundAdder], which
-/// gives a second sum. This says nothing of them.
-final adderContract = LeanContract('Adder',
-    appliesTo: (module) =>
-        module is Adder &&
-        module.outputs.length == 1 &&
-        module.inputs.keys.every(const {'a', 'b', 'carryIn'}.contains),
-    outputs: (module) => {
-          'sum': module.inputs.containsKey('carryIn')
-              ? 'addWideCarry a b carryIn'
-              : 'addWide a b'
-        },
-    imports: const ['Rohd.Spec.Arith'],
-    opens: const ['Rohd.Spec'],
-    specifications: const ['addWide', 'addWideCarry']);
-
 /// A ready/valid stage that holds one beat, written as plainly as it can
 /// be, with the ports of another: what a [ReadyValidRegister] behaves as.
 ///

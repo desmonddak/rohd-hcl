@@ -25,7 +25,7 @@ its row are in the ROHD package.
 
 | Layer | Dart | Lean | Tests |
 | --- | --- | --- | --- |
-| ROHD | `LeanSynthesizer` and `LeanModel` from `rohd.dart`; the test support in `package:rohd/lean.dart` | `lean/Rohd/` | `test/formal/` |
+| ROHD | `LeanSynthesizer`, `LeanModel`, and `LeanContract` from `rohd.dart`; the test support in `package:rohd/lean.dart` | `lean/Rohd/` | `test/formal/` |
 | ROHD-HCL | (uses the ROHD layer) | `lean/RohdHcl/` | `test/formal/hcl/` |
 
 ROHD's Lean library ships as sources inside the `rohd` package. Lake builds
@@ -427,12 +427,20 @@ parts promise instead.
 
 A `LeanContract` says what a module behaves as, in one of two ways. For a
 module without state it gives each output as a Lean term over the inputs:
-`adderContract` in `lean_hcl_test_helpers.dart` says that the `sum` of an
-adder is `addWideCarry a b carryIn`. For any module it gives another
+[`Adder.leanContract`](../lib/src/arithmetic/addition/adder.dart) says that
+the sum of a plain adder is `addWide a b`, or `addWideCarry a b carryIn`
+when the carry input is present. For any module it gives another
 module, written as plainly as can be, with the same ports:
 `readyValidStageContract` says that a `ReadyValidRegister` behaves as
 `ReferenceReadyValidStage`, twenty lines that take a beat when empty or
 giving one up and offer it from the next cycle.
+
+A component can optionally declare a contract in the library using
+`LeanContract` from `package:rohd/rohd.dart`; only the proof runner needs
+the VM-only `package:rohd/lean.dart`. A declaration says what the component
+should do, not which configurations have been proved. A confapp
+`Configurator`, when present, supplies an example configuration, not a
+contract, a supported parameter domain, or a coverage claim.
 
 `LeanModel.abstracted` gives a model of a component in which each
 submodule that a contract applies to is replaced by the definition its
@@ -455,9 +463,9 @@ several ways.
 
 | Component | Proved from | For | Size |
 | --- | --- | --- | --- |
-| `CompressionTreeMultiplier` | `adderContract` | the six architectures of adder | 6 bits |
-| `OnesComplementAdder`, subtracting | `adderContract` | the six architectures of adder | 6 bits |
-| `FloatingPointAdderSinglePath`, round to nearest even | `adderContract` below the carry-select and ones-complement wrappers | the six architectures of the inner adder | E2M3 |
+| `CompressionTreeMultiplier` | `Adder.leanContract` | the six architectures of adder | 6 bits |
+| `OnesComplementAdder`, subtracting | `Adder.leanContract` | the six architectures of adder | 6 bits |
+| `FloatingPointAdderSinglePath`, round to nearest even | `Adder.leanContract` below the carry-select and ones-complement wrappers | the six architectures of the inner adder | E2M3 |
 | `ReadyValidElasticPipeline`: a beat comes out after exactly as many cycles as there are stages; a full pipeline that is not read takes nothing and moves nothing; the count of beats is the number of stages holding one, after a reset and after every cycle from then | `readyValidStageContract` | `ReadyValidRegister` | 1 and 3 stages of 8 bits |
 | `Fifo`: see below | `storageContract` | `RegisterFile` | 1, 2, 3, 5, 8 and 32 entries of 8 bits |
 
@@ -472,7 +480,7 @@ around it.
 
 Pass `recursive: true` to `LeanModel.abstracted` to look for matching
 contracts through combinational children. In the single-path
-floating-point adder, the same integer `adderContract` applies behind the
+floating-point adder, the same `Adder.leanContract` applies behind the
 carry-select and ones-complement wrappers; neither wrapper needs a new
 contract. The six inner architectures generate identical normalized
 Lean definitions, so the E2M3 nearest-even theorem is checked once.
@@ -696,10 +704,11 @@ Limits of generated reference substitution. Widths must be concrete and
 the model two-state. Nested descent does not pass through stateful
 children. A stateful reference must hold state in registers of its own and
 match the module cycle for cycle, so it cannot yet say "a queue, of
-whatever latency". And a contract is of a module and not of its class:
-`OnesComplementAdder`, `CompoundAdder` and `SignMagnitudeAdderBase` extend
-`Adder` and do more than add, so `adderContract` applies only to an
-`Adder` whose ports are `a`, `b`, `carryIn` and `sum`.
+whatever latency". A declaration on a class does not apply to every
+subclass: `OnesComplementAdder`, `CompoundAdder` and
+`SignMagnitudeAdderBase` extend `Adder` and do more than add.
+`Adder.leanContract` matches only plain adders with `a`, `b`,
+optional `carryIn`, and `sum`.
 
 ### Where a proof replaces a simulation
 

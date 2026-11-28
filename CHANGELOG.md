@@ -1,3 +1,7 @@
+## Unreleased
+
+- Expose the plain-adder specification as `Adder.leanContract` so component proofs can reuse it without depending on the VM-only Lean runner or any configurator. This requires a ROHD version that exports `LeanContract`.
+
 ## 0.3.6
 
 ### Formal verification

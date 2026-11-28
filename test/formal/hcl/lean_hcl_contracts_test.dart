@@ -51,12 +51,16 @@ void main() {
     await Simulator.reset();
   });
 
-  test('the contract of an adder is of those that only add', () {
+  test('the declared contract matches plain adders with or without carry', () {
     for (final adder in _adders.values) {
-      expect(
-          adderContract
-              .appliesTo(adder(_in('a', 4), _in('b', 4), carryIn: _in('c', 1))),
-          isTrue);
+      for (final carryIn in [null, _in('c', 1)]) {
+        expect(
+          Adder.leanContract.appliesTo(
+            adder(_in('a', 4), _in('b', 4), carryIn: carryIn),
+          ),
+          isTrue,
+        );
+      }
     }
     // These extend Adder, and do more than add or have more to say.
     for (final other in [
@@ -64,7 +68,7 @@ void main() {
       TrivialCompoundAdder(_in('a', 4), _in('b', 4)),
       SignMagnitudeAdder(_in('sa', 1), _in('a', 4), _in('sb', 1), _in('b', 4)),
     ]) {
-      expect(adderContract.appliesTo(other), isFalse,
+      expect(Adder.leanContract.appliesTo(other), isFalse,
           reason: other.definitionName);
     }
   });
@@ -80,7 +84,7 @@ void main() {
                   adderGen: adder)),
               (t) => '(a b : BitVec $w) :\n    ($t a b).product = '
                   'a.setWidth ${2 * w} * b.setWidth ${2 * w}',
-              contracts: [adderContract],
+              contracts: [Adder.leanContract],
               prefix: 'LeanContracts_',
               satSeconds: 60),
           1);
@@ -99,7 +103,7 @@ void main() {
                   '    signedValue ($t a b).sign ($t a b).sum ${w + 2} =\n'
                   '      a.setWidth ${w + 2} - b.setWidth ${w + 2} ∧\n'
                   '    ($t a b).sign = BitVec.ofBool (a.ule b)',
-              contracts: [adderContract],
+              contracts: [Adder.leanContract],
               prefix: 'LeanContracts_',
               specifications: const ['signedValue']),
           1);
@@ -132,7 +136,7 @@ void main() {
           );
           physical.add(hardware.topDefinition.contentHash);
           final model = await hardware.abstracted(
-            [adderContract],
+            [Adder.leanContract],
             recursive: true,
             name: 'SinglePathNested_E2M3',
           );

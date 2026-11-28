@@ -14,6 +14,28 @@ import 'package:rohd_hcl/rohd_hcl.dart';
 
 /// An abstract class for adders..
 abstract class Adder extends Module {
+  /// The known-bit sum law for an adder with only `a`, `b`, optional
+  /// `carryIn`, and `sum` ports. The sum retains the carry bit.
+  ///
+  /// This describes the operation, not which configurations have been
+  /// proved. It does not apply to subclasses with additional operations or
+  /// results, such as [OnesComplementAdder] and [CompoundAdder].
+  static final LeanContract leanContract = LeanContract(
+    'Adder',
+    appliesTo: (module) =>
+        module is Adder &&
+        module.outputs.length == 1 &&
+        module.inputs.keys.every(const {'a', 'b', 'carryIn'}.contains),
+    outputs: (module) => {
+      'sum': module.inputs.containsKey('carryIn')
+          ? 'addWideCarry a b carryIn'
+          : 'addWide a b',
+    },
+    imports: const ['Rohd.Spec.Arith'],
+    opens: const ['Rohd.Spec'],
+    specifications: const ['addWide', 'addWideCarry'],
+  );
+
   /// The input to the adder pin [a].
   @protected
   Logic get a => input('a');

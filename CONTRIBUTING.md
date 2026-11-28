@@ -165,9 +165,10 @@ configuration of each region compares ROHD's simulation with the generated
 SystemVerilog in Icarus Verilog and with a Lean model, on inputs made up
 from the ports. A parameter that is a function is given what fits it: the
 constructors of that type, an operator on signals, or a function that makes
-up what it returns. A class that still cannot be built from its signature is
-examined as its `Configurator` builds it. The reports are written to `build/exploration`:
-one page for each class and an index. `--budget` and `--elaboration` set the
+up what it returns. If a class cannot be built from its signature and has a
+`Configurator`, exploration can use that example. The reports are written
+to `build/exploration`: one page for each class and an index.
+`--budget` and `--elaboration` set the
 time allowed for each class, and class names as arguments limit the run to
 those. Results are recorded as for the other checks, so a second run makes
 only the checks that have changed.
@@ -181,7 +182,8 @@ A report is facts and no score. What helps it most:
   because an index out of range throws one where nothing was meant.
 - Name a clock `clk` or `clock`, or end its name with one of those, and a
   reset likewise with `reset` or `rst`: that is how they are told from data.
-- A `Configurator` is the example for a class that cannot be made up.
+- Configurators are optional examples, not sources of supported parameter
+  ranges, component contracts, or formal coverage.
 
 The exploration checks that three accounts of a component agree, not that
 any is right: tests and proofs do that.
