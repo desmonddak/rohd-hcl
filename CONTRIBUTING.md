@@ -84,6 +84,15 @@ CI and the development-container setup install these dependencies. Set
 backends, as CI does. A failure compiling or running a generated design with
 an available tool is still a test failure.
 
+A check in one of these tools that has passed is recorded for each user under
+`~/.cache/rohd` (or the directory `ROHD_CACHE` names) and made again only when
+something it depends on changes: the tool, its options, or any character of
+the generated design and its test bench. `SimCompare` does this for the checks
+it makes. A test that writes a harness by hand runs its tools through
+`RecordedProcesses` (`package:rohd/src/utilities/recorded_processes.dart`) in
+place of `Process.run`, as the tests under `test/memory` do. A failure is
+never recorded. Set `ROHD_IGNORE_CACHE=1` to make every check again.
+
 Lean 4 checks of generated models are likewise optional locally: tests using
 `LeanChecks` or `expectLeanProofs` skip when `lake` is not found on `PATH`, in
 `~/.elan/bin`, or at `ROHD_LAKE`, and `ROHD_REQUIRE_LEAN=1` makes that a
@@ -92,9 +101,8 @@ file that uses them. They come from `package:rohd/lean.dart`: ROHD provides
 the translator, the Lean `Rohd` library, the running Lean process and the
 record of checks, and ROHD-HCL adds its specifications in `lean/RohdHcl` and
 its component proofs in `test/formal/hcl`. Checks that have passed are
-recorded for each user under `~/.cache/rohd/lean` (or `ROHD_LEAN_CACHE`) and
-not repeated until they change; delete that directory to make them all
-again. Install `elan` with `tool/gh_actions/install_lean.sh`. ROHD decides
+recorded in the same way, under `~/.cache/rohd/lean`, and not repeated until
+they change; delete that directory to make them all again. Install `elan` with `tool/gh_actions/install_lean.sh`. ROHD decides
 the version of Lean: the first Lean check writes `lean/lean-toolchain` and
 the Lake project for ROHD's library under `.dart_tool/rohd_lean`, so run a
 Lean test before opening `lean/` in an editor. See

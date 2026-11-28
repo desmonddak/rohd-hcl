@@ -476,8 +476,8 @@ each the definitions that checks in different processes share.
 
 What a running process holds is gone when it ends, so what has been
 checked is recorded on disk for each user, in `~/.cache/rohd/lean` unless
-`ROHD_LEAN_CACHE` names another directory (`LeanLedger`), so that every
-checkout and every package shares it. A
+`ROHD_CACHE` names a directory to use in place of `~/.cache/rohd`
+(`LeanLedger`), so that every checkout and every package shares it. A
 record is the complete text of a Lean file that makes one check by itself:
 every definition it depends on, the check, and a first line naming the
 toolchain and the contents of the hand-written libraries. A check is
