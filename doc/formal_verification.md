@@ -416,6 +416,48 @@ The status flags, formats with an explicit leading bit, and subnormals
 treated as zero are not specified; the square root, divider, and dot
 product are not yet proved.
 
+### Proving a component from the contracts of what it holds
+
+Many components take what they are built from as a function: an adder, a
+multiplier, a prefix tree. Proved as built, a component is proved again for
+each thing it could be given. `test/formal/hcl/lean_hcl_contracts_test.dart`
+proves it once instead.
+
+A `LeanContract` says what each output of a module is of its inputs.
+`adderContract` in `lean_hcl_test_helpers.dart` says that the `sum` of an
+adder is `addWideCarry a b carryIn`. `LeanModel.abstracted` gives a model of
+a component in which each submodule that a contract applies to is a
+function the definition takes, given what the contract says; the text of
+that model does not depend on which module is there. A claim proved of it
+is recorded once. That the claim holds of the component as built is two
+more checks: each such submodule meets its contract, which is a check of
+the submodule alone and is shared with every other component that holds
+it, and every output of the component is that of the model if they do,
+which needs no search. `proveLeanClaimsFromContracts` does this for a
+component built in several ways.
+
+| Component | Proved once for | Width |
+| --- | --- | --- |
+| `CompressionTreeMultiplier` | the six architectures of adder | 6 |
+| `OnesComplementAdder`, subtracting | the six architectures of adder | 6 |
+
+It is worth doing where proving the component is a search. With the six
+adders, a 7-bit multiplier took 32 s proved as built and 16 s from the
+contract: 6 s once for the multiplier, and for each adder about half a
+second that the multiplier is the model and about a second that the adder
+adds. Where the component is small it costs more than it saves: a 32-bit
+ones-complement subtraction took 11 s as built and 17 s from the contract,
+because Lean takes about a second to read a model before it proves anything
+of it, and each way of building adds a check.
+
+Three limits. A contract stands only for a submodule placed directly in the
+component, so a choice made further down still shows in the model and is
+proved for each. Neither the component nor the submodule may have state,
+and widths must be concrete. And a contract is of a module and not of its
+class: `OnesComplementAdder`, `CompoundAdder` and `SignMagnitudeAdderBase`
+extend `Adder` and do more than add, so `adderContract` applies only to an
+`Adder` whose ports are `a`, `b`, `carryIn` and `sum`.
+
 ### Where a proof replaces a simulation
 
 Proving a claim about a small instance takes one to three seconds, and
