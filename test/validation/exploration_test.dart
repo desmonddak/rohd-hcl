@@ -14,6 +14,7 @@
 library;
 
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:rohd/exploration.dart';
 import 'package:rohd/lean.dart';
@@ -22,6 +23,21 @@ import 'package:test/test.dart';
 import '../../tool/validation/explore.dart';
 
 void main() {
+  // What the generator writes is for the ModuleSignature of the ROHD in
+  // use, so the copy kept here has to be that ROHD's.
+  test("the generator of signatures is the same as ROHD's", () {
+    final rohd = Isolate.resolvePackageUriSync(Uri.parse('package:rohd/'));
+    final theirs = File.fromUri(
+        rohd!.resolve('../tool/exploration/generate_builders.dart'));
+    if (!theirs.existsSync()) {
+      markTestSkipped('The rohd package in use does not carry its tools.');
+      return;
+    }
+    expect(File('tool/exploration/generate_builders.dart').readAsStringSync(),
+        theirs.readAsStringSync(),
+        reason: 'Copy ${theirs.path} to tool/exploration.');
+  });
+
   // The signatures are generated from the source and compiled with a
   // program of their own, so the exploration runs as it does from the
   // command line, in a process that this starts.

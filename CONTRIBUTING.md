@@ -132,7 +132,8 @@ dart run tool/validation/explore.dart
 ```
 
 This reads the constructors from the source (with `analyzer`, a development
-dependency, and ROHD's `tool/exploration/generate_builders.dart`), builds
+dependency, and `tool/exploration/generate_builders.dart`, which is a copy of
+the file of that name in ROHD and is kept the same as it by a test), builds
 each class with arguments made up from its constructor's signature, varies
 each parameter, divides the configurations that build into
 regions in which the generator produced one design, and for one

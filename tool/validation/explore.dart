@@ -11,7 +11,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:rohd/exploration.dart';
@@ -25,12 +24,12 @@ const _generated = '.dart_tool/rohd_exploration';
 /// wrappers that the component configurators define for themselves, and a
 /// program that explores them, and returns the program.
 ///
-/// ROHD's generator reads the constructors from the source. It is run only
-/// when the source has changed, and compiled only when it has.
+/// The generator, `tool/exploration/generate_builders.dart`, reads the
+/// constructors from the source. It is run only when the source has
+/// changed, and compiled only when it has. It is the same file as ROHD's,
+/// kept here because a tool of another package cannot be imported.
 String generateExploration() {
-  final rohd = Isolate.resolvePackageUriSync(Uri.parse('package:rohd/'));
-  final generator =
-      File.fromUri(rohd!.resolve('../tool/exploration/generate_builders.dart'));
+  final generator = File('tool/exploration/generate_builders.dart');
   const packages = '.dart_tool/package_config.json';
   const builders = '$_generated/rohd_hcl_builders.g.dart';
   const compiled = '$_generated/generate_builders.dill';
