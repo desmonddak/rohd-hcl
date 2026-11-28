@@ -93,6 +93,30 @@ it makes. A test that writes a harness by hand runs its tools through
 place of `Process.run`, as the tests under `test/memory` do. A failure is
 never recorded. Set `ROHD_IGNORE_CACHE=1` to make every check again.
 
+After a change, run only the test files that it could affect:
+
+```shell
+dart run tool/validation/affected_tests.dart
+```
+
+A test file that has passed is not run again until something it depends on
+changes: the code it can run, in ROHD-HCL and in a ROHD beside it, what the
+other libraries it imports declare, the files it names, the tools, and the
+settings in the environment. Comments and layout are not code. Paths after
+the options limit the run to those files or directories, `--list` only
+names what would run, `--why FILE` writes what a test file depends on, to
+compare before and after a change, and what follows `--` goes to
+`dart test`. Use `dart test` itself to run a test regardless. The file is a
+copy of ROHD's, kept the same by a test.
+
+A test file is run after every change if its code can find a file it does
+not name: by asking for the current directory, the directory above another
+or where the program is, or by running a program other than a simulator or
+a compiler (`--free` lists these files and the reason for each). So name
+the files a test reads, as text in the test, and keep what a test writes
+under `tmp_test` or in a temporary directory; what git ignores is taken to
+be left by a run, and is in no key.
+
 Lean 4 checks of generated models are likewise optional locally: tests using
 `LeanChecks` or `expectLeanProofs` skip when `lake` is not found on `PATH`, in
 `~/.elan/bin`, or at `ROHD_LAKE`, and `ROHD_REQUIRE_LEAN=1` makes that a

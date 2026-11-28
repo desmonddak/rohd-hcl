@@ -24,19 +24,23 @@ import '../../tool/validation/explore.dart';
 
 void main() {
   // What the generator writes is for the ModuleSignature of the ROHD in
-  // use, so the copy kept here has to be that ROHD's.
-  test("the generator of signatures is the same as ROHD's", () {
-    final rohd = Isolate.resolvePackageUriSync(Uri.parse('package:rohd/'));
-    final theirs = File.fromUri(
-        rohd!.resolve('../tool/exploration/generate_builders.dart'));
-    if (!theirs.existsSync()) {
-      markTestSkipped('The rohd package in use does not carry its tools.');
-      return;
-    }
-    expect(File('tool/exploration/generate_builders.dart').readAsStringSync(),
-        theirs.readAsStringSync(),
-        reason: 'Copy ${theirs.path} to tool/exploration.');
-  });
+  // use, and a key of a test holds what that ROHD's libraries read, so the
+  // copies kept here have to be that ROHD's.
+  for (final tool in const [
+    'tool/exploration/generate_builders.dart',
+    'tool/validation/affected_tests.dart',
+  ]) {
+    test("$tool is the same as ROHD's", () {
+      final rohd = Isolate.resolvePackageUriSync(Uri.parse('package:rohd/'));
+      final theirs = File.fromUri(rohd!.resolve('../$tool'));
+      if (!theirs.existsSync()) {
+        markTestSkipped('The rohd package in use does not carry its tools.');
+        return;
+      }
+      expect(File(tool).readAsStringSync(), theirs.readAsStringSync(),
+          reason: 'Copy ${theirs.path} to $tool.');
+    });
+  }
 
   // The signatures are generated from the source and compiled with a
   // program of their own, so the exploration runs as it does from the
