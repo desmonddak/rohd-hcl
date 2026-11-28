@@ -480,11 +480,13 @@ checked is recorded on disk for each user, in `~/.cache/rohd/lean` unless
 (`LeanLedger`), so that every checkout and every package shares it. A
 record is the complete text of a Lean file that makes one check by itself:
 every definition it depends on, the check, and a first line naming the
-toolchain and the contents of the hand-written libraries. A check is
-skipped only if a record holds exactly its text. Nothing is inferred about
-a check that differs in any character, a change to the libraries or the
-toolchain sets every record aside, and a run in which nothing has changed
-starts no Lean process at all. A check that a test expects Lean to reject
+toolchain, how the Lake project is set up, and the contents of the
+hand-written files that the check imports, directly or through another. A
+check is skipped only if a record holds exactly its text. Nothing is
+inferred about a check that differs in any character. A change to the
+toolchain sets every record aside, a change to a hand-written file sets
+aside the checks that import it and no others, and a run in which nothing
+has changed starts no Lean process at all. A check that a test expects Lean to reject
 is recorded, with what Lean said, once the test has seen the rejection it
 expected.
 
