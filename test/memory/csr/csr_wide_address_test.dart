@@ -13,6 +13,7 @@ library;
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:rohd_hcl/src/memory/csr/csr_container.dart';
 import 'package:test/test.dart';
@@ -26,8 +27,9 @@ CsrInstanceConfig _register(String name, BigInt offset, int width) =>
         addr: offset,
         width: width);
 
-Future<void> _run(String executable, List<String> arguments) async {
-  final result = await Process.run(executable, arguments);
+Future<void> _run(
+    RecordedProcesses tools, String executable, List<String> arguments) async {
+  final result = await tools.run(executable, arguments);
   expect(result.exitCode, 0,
       reason: '$executable: ${result.stdout}\n${result.stderr}');
 }
@@ -445,6 +447,7 @@ int sc_main(int, char**) {
       verilog.writeln(r'    $finish; end endmodule');
       systemc.writeln('  return 0;\n}');
       final directory = await Directory.systemTemp.createTemp('wide_csr_');
+      final tools = RecordedProcesses(directory);
       try {
         await File('${directory.path}/dut.sv')
             .writeAsString(rtl.dumpSystemVerilog());
@@ -460,18 +463,18 @@ int sc_main(int, char**) {
                         SystemCUnknownOutputPolicy.zeroUntilReset)));
         await File('${directory.path}/test.cpp')
             .writeAsString(systemc.toString());
-        await _run('iverilog', [
+        await _run(tools, 'iverilog', [
           '-g2012',
           '-o',
           '${directory.path}/sv',
           '${directory.path}/tb.sv',
           '${directory.path}/dut.sv'
         ]);
-        await _run('vvp', ['${directory.path}/sv']);
+        await _run(tools, 'vvp', ['${directory.path}/sv']);
         if (!canRunSystemC()) {
           return;
         }
-        await _run('g++', [
+        await _run(tools, 'g++', [
           '-std=c++17',
           ...systemCHeaderArguments,
           '${directory.path}/test.cpp',
@@ -479,7 +482,7 @@ int sc_main(int, char**) {
           '-o',
           '${directory.path}/sc'
         ]);
-        await _run('${directory.path}/sc', []);
+        await _run(tools, '${directory.path}/sc', []);
       } finally {
         await directory.delete(recursive: true);
       }

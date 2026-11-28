@@ -11,6 +11,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
@@ -80,13 +81,14 @@ class _CsrParent extends Module {
 
 Future<void> _compileAndRun(String header, String source) async {
   final directory = await Directory.systemTemp.createTemp('hcl_csr_systemc_');
+  final tools = RecordedProcesses(directory);
   try {
     await File('${directory.path}/csr.h').writeAsString(header);
     await File('${directory.path}/test.cpp').writeAsString(source);
     if (!canRunSystemC()) {
       return;
     }
-    final compile = await Process.run('g++', [
+    final compile = await tools.run('g++', [
       '-std=c++17',
       ...systemCHeaderArguments,
       '-O0',
@@ -96,7 +98,7 @@ Future<void> _compileAndRun(String header, String source) async {
       '${directory.path}/test',
     ]);
     expect(compile.exitCode, 0, reason: '${compile.stdout}\n${compile.stderr}');
-    final run = await Process.run('${directory.path}/test', []);
+    final run = await tools.run('${directory.path}/test', []);
     expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
   } finally {
     await directory.delete(recursive: true);

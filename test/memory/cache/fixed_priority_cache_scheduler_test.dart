@@ -14,6 +14,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
@@ -67,6 +68,7 @@ Future<void> _checkBehavioralSystemC(
     List<Vector> vectors, SystemCModelPortType portType) async {
   final twoState = portType == SystemCModelPortType.twoState;
   final dir = await Directory.systemTemp.createTemp('scheduler_miter_');
+  final tools = RecordedProcesses(dir);
   try {
     final model = CacheSchedulerDescription(requestCount: 3, capacities: [2, 3])
         .generateSystemC(
@@ -155,7 +157,7 @@ int sc_main(int, char**) {
     if (!canRunSystemC()) {
       return;
     }
-    final compile = await Process.run('g++', [
+    final compile = await tools.run('g++', [
       '-std=c++17',
       ...systemCHeaderArguments,
       '${dir.path}/test.cpp',
@@ -164,7 +166,7 @@ int sc_main(int, char**) {
       '${dir.path}/test'
     ]);
     expect(compile.exitCode, 0, reason: '${compile.stdout}\n${compile.stderr}');
-    final run = await Process.run('${dir.path}/test', []);
+    final run = await tools.run('${dir.path}/test', []);
     expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
     final actual = (run.stdout as String)
         .split('\n')
@@ -339,6 +341,7 @@ void main() {
   test('SystemC scheduler supports scalar and wide conflict ports',
       timeout: const Timeout(Duration(minutes: 3)), () async {
     final dir = await Directory.systemTemp.createTemp('scheduler_geometry_');
+    final tools = RecordedProcesses(dir);
     try {
       for (final requestCount in [1, 65]) {
         final description = CacheSchedulerDescription(
@@ -388,7 +391,7 @@ int sc_main(int, char**) {
           if (!canRunSystemC()) {
             return;
           }
-          final compile = await Process.run('g++', [
+          final compile = await tools.run('g++', [
             '-std=c++17',
             ...systemCHeaderArguments,
             '${dir.path}/test.cpp',
@@ -398,7 +401,7 @@ int sc_main(int, char**) {
           ]);
           expect(compile.exitCode, 0,
               reason: '$requestCount $portType:\n${compile.stderr}');
-          final run = await Process.run('${dir.path}/test', []);
+          final run = await tools.run('${dir.path}/test', []);
           expect(run.exitCode, 0,
               reason: '$requestCount $portType:\n${run.stdout}\n${run.stderr}');
         }

@@ -14,6 +14,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
@@ -124,8 +125,9 @@ List<_Step> _stimulus() {
   return steps;
 }
 
-Future<ProcessResult> _run(String executable, List<String> arguments) async {
-  final result = await Process.run(executable, arguments);
+Future<ProcessResult> _run(
+    RecordedProcesses tools, String executable, List<String> arguments) async {
+  final result = await tools.run(executable, arguments);
   expect(result.exitCode, 0,
       reason: '$executable failed:\n${result.stdout}\n${result.stderr}');
   return result;
@@ -306,13 +308,14 @@ int sc_main(int, char**) {
     cpp.writeln('  return 0;\n}');
 
     final directory = await Directory.systemTemp.createTemp('hcl_ram_miter_');
+    final tools = RecordedProcesses(directory);
     try {
       await File('${directory.path}/dut.sv')
           .writeAsString(rtl.dumpSystemVerilog());
       await File('${directory.path}/tb.sv').writeAsString(verilog.toString());
       await File('${directory.path}/model.h').writeAsString(systemC);
       await File('${directory.path}/test.cpp').writeAsString(cpp.toString());
-      await _run('iverilog', [
+      await _run(tools, 'iverilog', [
         '-g2012',
         '-o',
         '${directory.path}/sim',
@@ -322,7 +325,7 @@ int sc_main(int, char**) {
       if (!canRunSystemC()) {
         return;
       }
-      await _run('g++', [
+      await _run(tools, 'g++', [
         '-std=c++17',
         ...systemCHeaderArguments,
         '-O0',
@@ -331,8 +334,9 @@ int sc_main(int, char**) {
         '-o',
         '${directory.path}/test'
       ]);
-      final verilogRun = await _run('vvp', ['-n', '${directory.path}/sim']);
-      final systemCRun = await _run('${directory.path}/test', []);
+      final verilogRun =
+          await _run(tools, 'vvp', ['-n', '${directory.path}/sim']);
+      final systemCRun = await _run(tools, '${directory.path}/test', []);
       expect(_trace(systemCRun.stdout as String), dartTrace,
           reason: 'SystemC memory differs from Dart memory');
       final collisionCycle = steps.length - 1;

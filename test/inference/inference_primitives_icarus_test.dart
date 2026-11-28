@@ -13,6 +13,7 @@ library;
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
@@ -408,10 +409,11 @@ void main() {
 Future<void> _expectCompiles(Module module, String name) async {
   await module.build();
   final directory = Directory.systemTemp.createTempSync('rohd_hcl_inference_');
+  final tools = RecordedProcesses(directory);
   final path = '${directory.path}/$name.sv';
   try {
     File(path).writeAsStringSync(module.dumpSystemVerilog());
-    final result = Process.runSync('iverilog', ['-g2012', '-tnull', path]);
+    final result = tools.runSync('iverilog', ['-g2012', '-tnull', path]);
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   } finally {
     directory.deleteSync(recursive: true);

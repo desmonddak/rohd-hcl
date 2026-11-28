@@ -13,6 +13,7 @@ library;
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:rohd_hcl/src/inference/tensor_multicast.dart';
 import 'package:test/test.dart';
@@ -41,6 +42,7 @@ void main() {
 
     final directory =
         Directory.systemTemp.createTempSync('rohd_hcl_tensor_multicast_');
+    final tools = RecordedProcesses(directory);
     final sourcePath = '${directory.path}/tensor_multicast_harness.sv';
     try {
       final systemVerilog = harness.dumpSystemVerilog();
@@ -48,7 +50,7 @@ void main() {
       expect(systemVerilog, contains('module TensorTileMulticast_'));
       File(sourcePath).writeAsStringSync(systemVerilog);
       final result =
-          Process.runSync('iverilog', ['-g2012', '-tnull', sourcePath]);
+          tools.runSync('iverilog', ['-g2012', '-tnull', sourcePath]);
       expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     } finally {
       directory.deleteSync(recursive: true);
@@ -73,6 +75,7 @@ void main() {
 
     final directory =
         Directory.systemTemp.createTempSync('rohd_hcl_gqa_distribution_');
+    final tools = RecordedProcesses(directory);
     final sourcePath = '${directory.path}/gqa_distribution_harness.sv';
     try {
       final systemVerilog = harness.dumpSystemVerilog();
@@ -83,7 +86,7 @@ void main() {
       );
       File(sourcePath).writeAsStringSync(systemVerilog);
       final result =
-          Process.runSync('iverilog', ['-g2012', '-tnull', sourcePath]);
+          tools.runSync('iverilog', ['-g2012', '-tnull', sourcePath]);
       expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     } finally {
       directory.deleteSync(recursive: true);

@@ -14,6 +14,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
@@ -95,6 +96,7 @@ Future<void> _checkSystemC(List<Vector> vectors,
     {required SystemCModelPortType portType}) async {
   final twoState = portType == SystemCModelPortType.twoState;
   final dir = await Directory.systemTemp.createTemp('inferred_sram_miter_');
+  final tools = RecordedProcesses(dir);
   try {
     final model =
         InferredSramDescription(addressWidth: 2, dataWidth: 8, entryCount: 3)
@@ -167,7 +169,7 @@ int sc_main(int, char**) {
     if (!canRunSystemC()) {
       return;
     }
-    final compile = await Process.run('g++', [
+    final compile = await tools.run('g++', [
       '-std=c++17',
       ...systemCHeaderArguments,
       '${dir.path}/test.cpp',
@@ -177,7 +179,7 @@ int sc_main(int, char**) {
     ]);
     expect(compile.exitCode, 0,
         reason: '$portType\n${compile.stdout}\n${compile.stderr}');
-    final run = await Process.run('${dir.path}/test', []);
+    final run = await tools.run('${dir.path}/test', []);
     expect(run.exitCode, 0, reason: '$portType\n${run.stdout}\n${run.stderr}');
     final actual = (run.stdout as String)
         .split('\n')
@@ -282,6 +284,7 @@ void main() {
       unknownOutputs: SystemCUnknownOutputPolicy.zeroUntilReset,
     );
     final dir = await Directory.systemTemp.createTemp('typed_sram_systemc_');
+    final tools = RecordedProcesses(dir);
     try {
       await File('${dir.path}/test.cpp').writeAsString('''
 ${hierarchy.source}
@@ -306,7 +309,7 @@ int sc_main(int, char**) {
       if (!canRunSystemC()) {
         return;
       }
-      final compile = await Process.run('g++', [
+      final compile = await tools.run('g++', [
         '-std=c++17',
         ...systemCHeaderArguments,
         '${dir.path}/test.cpp',
@@ -316,7 +319,7 @@ int sc_main(int, char**) {
       ]);
       expect(compile.exitCode, 0,
           reason: '${compile.stdout}\n${compile.stderr}');
-      final run = await Process.run('${dir.path}/test', []);
+      final run = await tools.run('${dir.path}/test', []);
       expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
     } finally {
       await dir.delete(recursive: true);
@@ -438,6 +441,7 @@ int sc_main(int, char**) {
       timeout: const Timeout(Duration(minutes: 2)), () async {
     final dir =
         await Directory.systemTemp.createTemp('inferred_sram_boundary_');
+    final tools = RecordedProcesses(dir);
     try {
       final description =
           InferredSramDescription(addressWidth: 2, dataWidth: 8, entryCount: 3);
@@ -478,7 +482,7 @@ int sc_main(int, char**) {
         if (!canRunSystemC()) {
           return;
         }
-        final compile = await Process.run('g++', [
+        final compile = await tools.run('g++', [
           '-std=c++17',
           ...systemCHeaderArguments,
           '${dir.path}/test.cpp',
@@ -488,7 +492,7 @@ int sc_main(int, char**) {
         ]);
         expect(compile.exitCode, 0,
             reason: '$policy\n${compile.stdout}\n${compile.stderr}');
-        final run = await Process.run('${dir.path}/test', []);
+        final run = await tools.run('${dir.path}/test', []);
         expect(run.exitCode, 0,
             reason: '$policy\n${run.stdout}\n${run.stderr}');
       }
@@ -518,6 +522,7 @@ int sc_main(int, char**) {
   test('SystemC supports scalar and wide SRAM ports',
       timeout: const Timeout(Duration(minutes: 2)), () async {
     final dir = await Directory.systemTemp.createTemp('inferred_sram_width_');
+    final tools = RecordedProcesses(dir);
     try {
       for (final (addressWidth, dataWidth, entryCount) in [
         (2, 1, 4),
@@ -575,7 +580,7 @@ int sc_main(int, char**) {
           if (!canRunSystemC()) {
             return;
           }
-          final compile = await Process.run('g++', [
+          final compile = await tools.run('g++', [
             '-std=c++17',
             ...systemCHeaderArguments,
             '${dir.path}/test.cpp',
@@ -585,7 +590,7 @@ int sc_main(int, char**) {
           ]);
           expect(compile.exitCode, 0,
               reason: '$addressWidth/$dataWidth $portType\n${compile.stderr}');
-          final run = await Process.run('${dir.path}/test', []);
+          final run = await tools.run('${dir.path}/test', []);
           expect(run.exitCode, 0,
               reason:
                   '$addressWidth/$dataWidth $portType\n${run.stdout}\n${run.stderr}');

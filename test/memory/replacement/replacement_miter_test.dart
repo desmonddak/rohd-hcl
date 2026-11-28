@@ -14,6 +14,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
@@ -109,6 +110,7 @@ Future<void> _checkSystemC(
 }) async {
   final twoState = portType == SystemCModelPortType.twoState;
   final directory = await Directory.systemTemp.createTemp('replacement_miter_');
+  final tools = RecordedProcesses(directory);
   try {
     final model = description.generateSystemC(
         className: 'Replacement',
@@ -239,7 +241,7 @@ int sc_main(int, char**) {
     if (!canRunSystemC()) {
       return;
     }
-    final compile = await Process.run('g++', [
+    final compile = await tools.run('g++', [
       '-std=c++17',
       ...systemCHeaderArguments,
       '${directory.path}/test.cpp',
@@ -249,7 +251,7 @@ int sc_main(int, char**) {
     ]);
     expect(compile.exitCode, 0,
         reason: '$portType\n${compile.stdout}\n${compile.stderr}');
-    final run = await Process.run('${directory.path}/test', []);
+    final run = await tools.run('${directory.path}/test', []);
     expect(run.exitCode, 0, reason: '$portType\n${run.stdout}\n${run.stderr}');
     final actual = (run.stdout as String)
         .split('\n')
@@ -267,6 +269,7 @@ void main() {
   test('two-state SystemC reports unknown outputs at the configured boundary',
       timeout: const Timeout(Duration(minutes: 2)), () async {
     final directory = await Directory.systemTemp.createTemp('replacement_x_');
+    final tools = RecordedProcesses(directory);
     try {
       final description = BehavioralReplacementDescription(
           replacementKind: BehavioralReplacementKind.roundRobin,
@@ -318,7 +321,7 @@ int sc_main(int, char**) {
         if (!canRunSystemC()) {
           return;
         }
-        final compile = await Process.run('g++', [
+        final compile = await tools.run('g++', [
           '-std=c++17',
           ...systemCHeaderArguments,
           '${directory.path}/test.cpp',
@@ -328,7 +331,7 @@ int sc_main(int, char**) {
         ]);
         expect(compile.exitCode, 0,
             reason: '$policy\n${compile.stdout}\n${compile.stderr}');
-        final run = await Process.run('${directory.path}/test', []);
+        final run = await tools.run('${directory.path}/test', []);
         expect(run.exitCode, 0,
             reason: '$policy\n${run.stdout}\n${run.stderr}');
       }
@@ -341,6 +344,7 @@ int sc_main(int, char**) {
       timeout: const Timeout(Duration(minutes: 2)), () async {
     final directory =
         await Directory.systemTemp.createTemp('replacement_wide_');
+    final tools = RecordedProcesses(directory);
     try {
       final description = BehavioralReplacementDescription(
           replacementKind: BehavioralReplacementKind.roundRobin,
@@ -388,7 +392,7 @@ int sc_main(int, char**) {
         if (!canRunSystemC()) {
           return;
         }
-        final compile = await Process.run('g++', [
+        final compile = await tools.run('g++', [
           '-std=c++17',
           ...systemCHeaderArguments,
           '${directory.path}/test.cpp',
@@ -398,7 +402,7 @@ int sc_main(int, char**) {
         ]);
         expect(compile.exitCode, 0,
             reason: '$portType\n${compile.stdout}\n${compile.stderr}');
-        final run = await Process.run('${directory.path}/test', []);
+        final run = await tools.run('${directory.path}/test', []);
         expect(run.exitCode, 0,
             reason: '$portType\n${run.stdout}\n${run.stderr}');
       }

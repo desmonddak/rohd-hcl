@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
@@ -185,6 +186,7 @@ int sc_main(int, char**) {
   }
   cpp.writeln('return 0;\n}');
   final dir = await Directory.systemTemp.createTemp('parallel_assoc_miter_');
+  final tools = RecordedProcesses(dir);
   try {
     await File('${dir.path}/model.h')
         .writeAsString(model.generateSystemC(className: 'Cam'));
@@ -192,7 +194,7 @@ int sc_main(int, char**) {
     if (!canRunSystemC()) {
       return;
     }
-    final compile = await Process.run('g++', [
+    final compile = await tools.run('g++', [
       '-std=c++17',
       ...systemCHeaderArguments,
       '${dir.path}/test.cpp',
@@ -201,7 +203,7 @@ int sc_main(int, char**) {
       '${dir.path}/test'
     ]);
     expect(compile.exitCode, 0, reason: '${compile.stdout}\n${compile.stderr}');
-    final run = await Process.run('${dir.path}/test', []);
+    final run = await tools.run('${dir.path}/test', []);
     expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
   } finally {
     await dir.delete(recursive: true);
@@ -741,6 +743,7 @@ void main() {
     await dut.build();
     final memory = dut.memory as BehavioralParallelAssociativeMemory;
     final dir = await Directory.systemTemp.createTemp('assoc_snapshot_');
+    final tools = RecordedProcesses(dir);
     try {
       for (final twoState in [false, true]) {
         await File('${dir.path}/model.h').writeAsString(memory.generateSystemC(
@@ -803,7 +806,7 @@ int sc_main(int, char**) {
         if (!canRunSystemC()) {
           return;
         }
-        final compile = await Process.run('g++', [
+        final compile = await tools.run('g++', [
           '-std=c++17',
           ...systemCHeaderArguments,
           '${dir.path}/test.cpp',
@@ -813,7 +816,7 @@ int sc_main(int, char**) {
         ]);
         expect(compile.exitCode, 0,
             reason: '$twoState\n${compile.stdout}\n${compile.stderr}');
-        final run = await Process.run('${dir.path}/test', []);
+        final run = await tools.run('${dir.path}/test', []);
         expect(run.exitCode, 0,
             reason: '$twoState\n${run.stdout}\n${run.stderr}');
       }
@@ -836,6 +839,7 @@ int sc_main(int, char**) {
       collision: AssociativeUpdateCollisionPolicy.highestPortWins,
     );
     final dir = await Directory.systemTemp.createTemp('assoc_boundary_');
+    final tools = RecordedProcesses(dir);
     try {
       for (final allowUntilReset in [false, true]) {
         await File('${dir.path}/model.h')
@@ -879,7 +883,7 @@ int sc_main(int, char**) {
         if (!canRunSystemC()) {
           return;
         }
-        final compile = await Process.run('g++', [
+        final compile = await tools.run('g++', [
           '-std=c++17',
           ...systemCHeaderArguments,
           '${dir.path}/test.cpp',
@@ -889,7 +893,7 @@ int sc_main(int, char**) {
         ]);
         expect(compile.exitCode, 0,
             reason: '$allowUntilReset\n${compile.stdout}\n${compile.stderr}');
-        final run = await Process.run('${dir.path}/test', []);
+        final run = await tools.run('${dir.path}/test', []);
         expect(run.exitCode, 0,
             reason: '$allowUntilReset\n${run.stdout}\n${run.stderr}');
       }
@@ -901,6 +905,7 @@ int sc_main(int, char**) {
   test('SystemC parallel ports handle scalar and wide values',
       timeout: const Timeout(Duration(minutes: 2)), () async {
     final dir = await Directory.systemTemp.createTemp('assoc_width_');
+    final tools = RecordedProcesses(dir);
     try {
       for (final keyWidth in [1, 80]) {
         for (final twoState in [false, true]) {
@@ -984,7 +989,7 @@ int sc_main(int, char**) {
           if (!canRunSystemC()) {
             return;
           }
-          final compile = await Process.run('g++', [
+          final compile = await tools.run('g++', [
             '-std=c++17',
             ...systemCHeaderArguments,
             '${dir.path}/test.cpp',
@@ -995,7 +1000,7 @@ int sc_main(int, char**) {
           expect(compile.exitCode, 0,
               reason:
                   '$keyWidth/$twoState\n${compile.stdout}\n${compile.stderr}');
-          final run = await Process.run('${dir.path}/test', []);
+          final run = await tools.run('${dir.path}/test', []);
           expect(run.exitCode, 0,
               reason: '$keyWidth/$twoState\n${run.stdout}\n${run.stderr}');
         }

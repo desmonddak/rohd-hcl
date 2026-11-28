@@ -14,6 +14,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
@@ -138,6 +139,7 @@ void main() {
 
     final directory =
         Directory.systemTemp.createTempSync('rohd_hcl_tensor_scratchpad_');
+    final tools = RecordedProcesses(directory);
     final sourcePath = '${directory.path}/tensor_scratchpad_harness.sv';
     try {
       final systemVerilog = harness.dumpSystemVerilog();
@@ -145,7 +147,7 @@ void main() {
       expect(systemVerilog, contains('module TensorScratchpad_'));
       File(sourcePath).writeAsStringSync(systemVerilog);
       final result =
-          Process.runSync('iverilog', ['-g2012', '-tnull', sourcePath]);
+          tools.runSync('iverilog', ['-g2012', '-tnull', sourcePath]);
       expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
     } finally {
       directory.deleteSync(recursive: true);
@@ -256,10 +258,11 @@ int sc_main(int, char**) {
   cpp.writeln('return 0;\n}');
   final directory =
       await Directory.systemTemp.createTemp('tensor_scratchpad_systemc_');
+  final tools = RecordedProcesses(directory);
   try {
     final source = File('${directory.path}/test.cpp');
     await source.writeAsString(cpp.toString());
-    final compile = await Process.run('g++', [
+    final compile = await tools.run('g++', [
       '-std=c++17',
       ...systemCHeaderArguments,
       source.path,
@@ -268,7 +271,7 @@ int sc_main(int, char**) {
       '${directory.path}/test',
     ]);
     expect(compile.exitCode, 0, reason: '${compile.stdout}\n${compile.stderr}');
-    final run = await Process.run('${directory.path}/test', []);
+    final run = await tools.run('${directory.path}/test', []);
     expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
   } finally {
     await directory.delete(recursive: true);

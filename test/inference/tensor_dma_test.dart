@@ -11,6 +11,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
@@ -243,11 +244,12 @@ void main() {
       await Simulator.endSimulation();
       final directory =
           await Directory.systemTemp.createTemp('typed_tensor_dma_');
+      final tools = RecordedProcesses(directory);
       try {
         final source = File('${directory.path}/dma.sv');
         await source.writeAsString(fixture.dut.dumpSystemVerilog());
         final compile =
-            await Process.run('iverilog', ['-g2012', '-tnull', source.path]);
+            await tools.run('iverilog', ['-g2012', '-tnull', source.path]);
         expect(compile.exitCode, 0,
             reason: '${compile.stdout}\n${compile.stderr}');
       } finally {

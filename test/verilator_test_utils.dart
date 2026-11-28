@@ -10,6 +10,7 @@
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:test/test.dart';
 
@@ -57,10 +58,11 @@ void expectNoVerilatorWarnings(Module dut, List<String> warningNames) {
     return;
   }
   final dir = Directory.systemTemp.createTempSync('rohd_hcl_verilator_');
+  final tools = RecordedProcesses(dir);
   try {
     final source = File('${dir.path}/design.sv')
       ..writeAsStringSync(dut.dumpSystemVerilog());
-    final lint = Process.runSync('verilator', [
+    final lint = tools.runSync('verilator', [
       '--lint-only',
       '-Wno-fatal',
       '--top-module',

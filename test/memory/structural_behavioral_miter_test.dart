@@ -13,6 +13,7 @@ library;
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
@@ -130,13 +131,14 @@ int sc_main(int, char**) {
   }
   cpp.writeln('return 0;\n}');
   final dir = await Directory.systemTemp.createTemp('structural_models_');
+  final tools = RecordedProcesses(dir);
   try {
     await File('${dir.path}/model.h').writeAsString(hierarchy.source);
     await File('${dir.path}/test.cpp').writeAsString(cpp.toString());
     if (!canRunSystemC()) {
       return;
     }
-    final compile = await Process.run('g++', [
+    final compile = await tools.run('g++', [
       '-std=c++17',
       ...systemCHeaderArguments,
       '${dir.path}/test.cpp',
@@ -145,7 +147,7 @@ int sc_main(int, char**) {
       '${dir.path}/test'
     ]);
     expect(compile.exitCode, 0, reason: '${compile.stdout}\n${compile.stderr}');
-    final run = await Process.run('${dir.path}/test', []);
+    final run = await tools.run('${dir.path}/test', []);
     expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
   } finally {
     await dir.delete(recursive: true);

@@ -18,6 +18,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
@@ -421,12 +422,13 @@ String _verilogTestbench(CsrTop top, List<_Op> ops) {
 
 Future<_Outcome> _runSystemVerilog(CsrTop top, List<_Op> ops) async {
   final directory = await Directory.systemTemp.createTemp('hcl_csr_sv_');
+  final tools = RecordedProcesses(directory);
   try {
     await File('${directory.path}/dut.sv')
         .writeAsString(top.dumpSystemVerilog());
     await File('${directory.path}/tb.sv')
         .writeAsString(_verilogTestbench(top, ops));
-    final compile = await Process.run('iverilog', [
+    final compile = await tools.run('iverilog', [
       '-g2012',
       '-o',
       '${directory.path}/sim',
@@ -436,7 +438,7 @@ Future<_Outcome> _runSystemVerilog(CsrTop top, List<_Op> ops) async {
     if (compile.exitCode != 0) {
       return _Outcome(null, '${compile.stdout}${compile.stderr}');
     }
-    final run = await Process.run('vvp', ['-n', '${directory.path}/sim']);
+    final run = await tools.run('vvp', ['-n', '${directory.path}/sim']);
     return _Outcome(_lines(run.stdout as String), '${run.stdout}${run.stderr}');
   } finally {
     await directory.delete(recursive: true);
@@ -526,12 +528,13 @@ String _systemCMain({
 Future<_Outcome> _compileAndRunSystemC(
     Map<String, String> files, String mainSource) async {
   final directory = await Directory.systemTemp.createTemp('hcl_csr_sc_');
+  final tools = RecordedProcesses(directory);
   try {
     for (final entry in files.entries) {
       await File('${directory.path}/${entry.key}').writeAsString(entry.value);
     }
     await File('${directory.path}/main.cpp').writeAsString(mainSource);
-    final compile = await Process.run('g++', [
+    final compile = await tools.run('g++', [
       '-std=c++17',
       ...systemCHeaderArguments,
       '-I',
@@ -544,7 +547,7 @@ Future<_Outcome> _compileAndRunSystemC(
     if (compile.exitCode != 0) {
       return _Outcome(null, '${compile.stdout}${compile.stderr}');
     }
-    final run = await Process.run('${directory.path}/sim', []);
+    final run = await tools.run('${directory.path}/sim', []);
     return _Outcome(_lines(run.stdout as String), '${run.stdout}${run.stderr}');
   } finally {
     await directory.delete(recursive: true);

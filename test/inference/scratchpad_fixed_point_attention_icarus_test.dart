@@ -14,6 +14,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
@@ -32,10 +33,11 @@ void main() {
       final directory = Directory.systemTemp.createTempSync(
         'rohd_hcl_attention_example_',
       );
+      final tools = RecordedProcesses(directory);
       try {
         final source = File('${directory.path}/attention_engine.sv');
         await source.writeAsString(example.systemVerilog);
-        final compile = await Process.run('iverilog', [
+        final compile = await tools.run('iverilog', [
           '-g2012',
           '-s',
           'AttentionEngine',
@@ -72,6 +74,7 @@ void main() {
     final directory = Directory.systemTemp.createTempSync(
       'rohd_hcl_scratchpad_attention_',
     );
+    final tools = RecordedProcesses(directory);
     final sourcePath = '${directory.path}/scratchpad_attention_harness.sv';
     try {
       final systemVerilog = harness.dumpSystemVerilog();
@@ -79,7 +82,7 @@ void main() {
       expect(systemVerilog, contains('module ScratchpadFixedPointAttention_'));
       expect(systemVerilog, contains('module TensorScratchpad_'));
       File(sourcePath).writeAsStringSync(systemVerilog);
-      final result = Process.runSync('iverilog', [
+      final result = tools.runSync('iverilog', [
         '-g2012',
         '-tnull',
         sourcePath,

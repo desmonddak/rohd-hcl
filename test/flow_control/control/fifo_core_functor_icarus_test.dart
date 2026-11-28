@@ -13,6 +13,7 @@ library;
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
@@ -174,10 +175,11 @@ void main() {
           directory.deleteSync(recursive: true);
         }
         directory.createSync(recursive: true);
+        final tools = RecordedProcesses(directory);
         final source = File('${directory.path}/fifo_core.sv');
         try {
           source.writeAsStringSync(systemVerilog);
-          final result = Process.runSync('iverilog', [
+          final result = tools.runSync('iverilog', [
             '-g2012',
             '-tnull',
             source.path,
@@ -221,10 +223,11 @@ void main() {
       directory.deleteSync(recursive: true);
     }
     directory.createSync(recursive: true);
+    final tools = RecordedProcesses(directory);
     final source = File('${directory.path}/shape_identity.sv');
     try {
       source.writeAsStringSync(systemVerilog);
-      final result = Process.runSync('iverilog', [
+      final result = tools.runSync('iverilog', [
         '-g2012',
         '-tnull',
         source.path,

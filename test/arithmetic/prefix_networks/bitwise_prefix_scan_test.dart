@@ -13,6 +13,7 @@ library;
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd_hcl/src/arithmetic/prefix_networks/parallel_prefix_operations.dart';
 import 'package:test/test.dart';
 
@@ -167,25 +168,20 @@ module testbench;
         }
       }
       bench.writeln('    \$finish; end\nendmodule');
-      final base =
-          '.scan_icarus_${pid}_${DateTime.now().microsecondsSinceEpoch}';
-      final source = File('$base.sv');
-      final executable = File('$base.out');
+      final directory = Directory.systemTemp.createTempSync('scan_icarus_');
+      final tools = RecordedProcesses(directory);
+      final source = File('${directory.path}/scan.sv');
+      final executable = File('${directory.path}/scan.out');
       try {
         source.writeAsStringSync('${harness.dumpSystemVerilog()}\n$bench');
-        final compile = await Process.run('iverilog',
+        final compile = await tools.run('iverilog',
             ['-g2012', '-s', 'testbench', '-o', executable.path, source.path]);
         expect(compile.exitCode, 0,
             reason: '${compile.stdout}\n${compile.stderr}');
-        final run = await Process.run('vvp', [executable.path]);
+        final run = await tools.run('vvp', [executable.path]);
         expect(run.exitCode, 0, reason: '${run.stdout}\n${run.stderr}');
       } finally {
-        if (source.existsSync()) {
-          source.deleteSync();
-        }
-        if (executable.existsSync()) {
-          executable.deleteSync();
-        }
+        directory.deleteSync(recursive: true);
       }
     }, skip: _missingIcarus());
   }

@@ -14,6 +14,7 @@ library;
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/recorded_processes.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
@@ -41,11 +42,12 @@ void main() {
     await replacement.build();
     final directory =
         Directory.systemTemp.createTempSync('rohd_hcl_ready_valid_fifo_');
+    final tools = RecordedProcesses(directory);
     final source = File('${directory.path}/ready_valid_fifo.sv');
     try {
       source.writeAsStringSync(replacement.dumpSystemVerilog());
       final result =
-          Process.runSync('iverilog', ['-g2012', '-tnull', source.path]);
+          tools.runSync('iverilog', ['-g2012', '-tnull', source.path]);
       expect(
         result.exitCode,
         0,
