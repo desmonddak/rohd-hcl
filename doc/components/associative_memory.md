@@ -1053,3 +1053,9 @@ logical equality. Stored Z bits are normalized to X in both. Check duplicate
 selection, update precedence, reset, and timing against the new contract before
 migrating. See the [legacy CAM documentation](memory.md#legacy-cam) for its
 ports and behavior.
+
+The [Lean migration proofs](../formal_verification.md#associative-memory-and-cam-migration)
+check known-bit lookup with enable asserted and indexed updates under the
+legacy priorities at specific configurations. They also show a reachable
+four-state difference: after writing an X-filled key to a valid entry,
+querying that key gives a hit in CAM and X in the parallel RTL.

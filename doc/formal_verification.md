@@ -579,6 +579,43 @@ next-address lookahead. These counts exclude the memory and occupancy
 counter. The FIFO keeps the small RTL and shares the next write
 address between pointer update and full detection.
 
+#### Associative memory and CAM migration
+
+The [associative specification](../lean/RohdHcl/Spec/Associative.lean)
+describes a table of keys and valid bits. A sampling edge either clears the
+table on reset or applies the enabled indexed writes with the specified
+port precedence. Writes to addresses outside the table have no effect.
+Combinational lookup observes the table before the edge; the same lookup
+on the next state sees the committed writes. Match priority selects an
+index when keys are duplicated, and a miss returns zero hit and index.
+
+The [refinement proofs](../test/formal/hcl/lean_hcl_associative_test.dart)
+relate the generated `Cam` and `ParallelAssociativeMemory` RTL to that
+table. They cover reset, updates and invalidation, collision precedence,
+lookup, and occupancy flags. For the parallel RTL they also cover lookup
+enable, match and validity masks, and one indexed key/valid side read.
+One-step refinement implies that the state relation holds over any
+number of cycles. The checks use 3-bit keys at 1 entry with one update
+and lookup port and at 3 entries with two of each. Both RTLs are checked
+with lowest-index selection and highest-port write precedence; the
+3-entry parallel RTL is also checked with both priorities reversed.
+
+Migration uses the two refinements rather than unfolding either circuit:
+with the same logical state, updates, reset, and known-bit queries,
+lookups agree when the replacement's enable is asserted. This is not a
+four-state equivalence claim. A separate four-state proof at 3 entries
+with one update and lookup port checks CAM's exact case matching: only
+a known-valid entry with an identical key, including X/Z, can hit. A
+reset followed by storing and querying the same X-filled key gives a
+known hit in CAM and an unknown hit in the parallel RTL.
+
+The table specification is independent of the register layout. A
+software or behavioral model can be related to it at the same pre- and
+post-edge boundaries; a transaction step that returns post-update
+lookup results must be compared with the post-edge table. These proofs
+do not certify the Dart or SystemC models, other port geometries, or
+registered and ready/valid timing policies.
+
 Limits of generated reference substitution. A contract stands only for a
 submodule placed directly in the component, so a choice made further down
 still shows in the model and is proved for each. Widths must be concrete and
