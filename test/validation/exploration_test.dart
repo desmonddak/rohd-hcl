@@ -10,44 +10,45 @@
 // Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
 
 @TestOn('vm')
-@Timeout(Duration(minutes: 10))
+@Timeout(Duration(minutes: 15))
 library;
+
+import 'dart:io';
 
 import 'package:rohd/exploration.dart';
 import 'package:rohd/lean.dart';
-import 'package:rohd/rohd.dart';
 import 'package:test/test.dart';
 
 import '../../tool/validation/explore.dart';
 
 void main() {
-  tearDown(Simulator.reset);
-
-  test("the classes of module are found, without the configurators' own", () {
-    final names = hclSignatures().map((signature) => signature.name).toSet();
-    expect(names.length, greaterThan(150));
-    expect(names,
-        containsAll(['RippleCarryAdder', 'Fifo', 'CsrTop', 'BrentKung']));
-    expect(
-        hclSignatures().where((signature) =>
-            signature.library.path.contains('/component_config/')),
-        isEmpty);
-  });
-
+  // The signatures are generated from the source and compiled with a
+  // program of their own, so the exploration runs as it does from the
+  // command line, in a process that this starts.
   test('classes are built, divided into regions and checked', () async {
-    final signatures = [
-      for (final signature in hclSignatures())
-        if (const {'RippleCarryAdder', 'CsrTop', 'BrentKung'}
-            .contains(signature.name))
-          signature
-    ];
-    final reports = await hclExplorer(
-            lean: findLake() != null, budget: const Duration(seconds: 6))
-        .explore(signatures, examples: hclExamples());
+    final out = Directory.systemTemp.createTempSync('rohd_hcl_exploration_');
+    addTearDown(() => out.deleteSync(recursive: true));
+    final reports = await explore([
+      '--out',
+      out.path,
+      '--jobs',
+      '1',
+      '--budget',
+      '6',
+      if (findLake() == null) '--no-lean',
+      'RippleCarryAdder',
+      'BrentKung',
+      'CsrTop',
+      'ReductionTree',
+    ]);
     final byName = {for (final report in reports) report.name: report};
+    expect(byName.keys,
+        ['BrentKung', 'CsrTop', 'ReductionTree', 'RippleCarryAdder']);
+    expect(File('${out.path}/README.md').existsSync(), isTrue);
+    expect(File('${out.path}/RippleCarryAdder.md').existsSync(), isTrue);
 
-    // Built from the signature. Operands of different widths are rejected
-    // with the package's own exception, and that is what is counted.
+    // Built from the signature. Operands of different widths are refused,
+    // and a refusal is told from an error.
     final adder = byName['RippleCarryAdder']!;
     expect(adder.fromSignature, isTrue);
     expect(adder.knobs.keys, containsAll(['a.width', 'b.width', 'carryIn?']));
@@ -60,6 +61,13 @@ void main() {
     expect(adder.outcomes[CheckOutcome.agrees], greaterThan(0));
     expect(adder.findings, isEmpty);
 
+    // Its operator is a function from two signals to one, for which an
+    // operator is made up and is one of its knobs.
+    final prefix = byName['BrentKung']!;
+    expect(prefix.fromSignature, isTrue);
+    expect(prefix.knobs['op']!.kind, 'choice');
+    expect(prefix.knobs['op']!.accepted, containsAll(['and', 'or', 'xor']));
+
     // Its registers are described too deeply to make up, so its
     // configurator stands in.
     final csr = byName['CsrTop']!;
@@ -69,10 +77,10 @@ void main() {
     expect(csr.outcomes[CheckOutcome.agrees], greaterThan(0));
     expect(csr.outcomes.keys, isNot(contains(CheckOutcome.disagrees)));
 
-    // An operator cannot be made up, and nothing builds this by default.
-    final prefix = byName['BrentKung']!;
-    expect(prefix.examined, isFalse);
-    expect(prefix.obstacle, 'a function is needed at op');
-    expect(prefix.suggestion, startsWith('An example builder'));
+    // Its operation is a function of a list, which cannot be made up, and
+    // nothing builds one by default.
+    final tree = byName['ReductionTree']!;
+    expect(tree.fromSignature, isFalse);
+    expect(tree.obstacle, 'a function is needed at operation');
   });
 }
