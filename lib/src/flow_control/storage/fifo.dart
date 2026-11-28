@@ -264,9 +264,11 @@ class Fifo<LogicType extends Logic> extends Module {
             ? mux(peekWriteData, _writeData, rdPort.data)
             : rdPort.data);
 
+    final nextWritePointer = _incrWithWrap(wrPointer);
+    final nextReadPointer = _incrWithWrap(rdPointer);
     final pointerIncrements = [
-      wrPointer < _incrWithWrap(wrPointer, _writeEnable),
-      rdPointer < _incrWithWrap(rdPointer, _readEnable),
+      wrPointer < mux(_writeEnable, nextWritePointer, wrPointer),
+      rdPointer < mux(_readEnable, nextReadPointer, rdPointer),
     ];
 
     Sequential(_clk, reset: _reset, resetValues: {
@@ -285,21 +287,15 @@ class Fifo<LogicType extends Logic> extends Module {
       //    territory.
       full <
           (full & (_writeEnable.eq(_readEnable))) |
-              (rdPointer.eq(_incrWithWrap(wrPointer)) &
-                  _writeEnable &
-                  ~_readEnable)
+              (rdPointer.eq(nextWritePointer) & _writeEnable & ~_readEnable)
     ]);
   }
 
   /// Increments [original] by 1, but wraps accounting for [depth].
-  ///
-  /// Optionally, the increment can be conditional on [condition].
-  Logic _incrWithWrap(Logic original, [Logic? condition]) {
-    final maxValue = depth - 1;
-    final wrapped = mux(original.eq(maxValue), Const(0, width: original.width),
-        (original + 1).named('${original.name}Increment'));
-    return condition != null ? mux(condition, wrapped, original) : wrapped;
-  }
+  Logic _incrWithWrap(Logic original) => mux(
+      original.eq(depth - 1),
+      Const(0, width: original.width),
+      (original + 1).named('${original.name}Increment'));
 }
 
 /// A checker for [Fifo]s that they are being used properly and not reaching any

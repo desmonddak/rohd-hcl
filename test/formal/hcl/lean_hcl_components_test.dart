@@ -275,6 +275,79 @@ theorem ${t}_reset (s : $t.State) (e c : BitVec 1) :
 ''');
     });
 
+    test('Counter and Sum agree on the FIFO ring successor', () async {
+      final checks = LeanChecks();
+      for (final (depth, prefill) in [(1, 1), (3, 2), (5, 5), (8, 7)]) {
+        final width = widthFor(depth);
+        final last = '${depth - 1}#$width';
+        final initial = '${prefill % depth}#$width';
+        final counter = await _model(Counter.simple(
+            clk: Logic(),
+            reset: Logic(),
+            enable: Logic(),
+            width: width,
+            maxValue: depth - 1,
+            resetValue: prefill % depth,
+            name: 'write_pointer'));
+        final sum = await _model(Sum(
+            [SumInterface(width: width, fixedAmount: 1)],
+            initialValue: Logic(width: width),
+            maxValue: depth - 1,
+            width: width));
+        final circular = depth == 1
+            ? null
+            : await _model(
+                CircularPointer(Logic(), Logic(), Logic(), slots: depth));
+        final c = counter.topName;
+        final a = sum.topName;
+        const specification = ['ringSuccessor'];
+        checks.add(
+            counter,
+            '''
+theorem $c.advance (s : $c.State) (en clk : BitVec 1)
+    (h : s.count ≤ $last) :
+    ($c.step s en clk 0#1).count =
+      if en = 1#1 then ringSuccessor $last s.count else s.count := by
+  ${counter.bvDecideTactic(specifications: specification)}
+
+theorem $c.resetPointer (s : $c.State) (en clk : BitVec 1) :
+    ($c.step s en clk 1#1).count = $initial := by
+  ${counter.bvDecideTactic()}
+
+theorem $c.inRange (s : $c.State) (en clk : BitVec 1)
+    (h : s.count ≤ $last) : ($c.step s en clk 0#1).count ≤ $last := by
+  rw [$c.advance s en clk h]
+  split
+  · exact ringSuccessor_inRange (by decide) h
+  · exact h
+
+theorem $a.lookAhead (index : BitVec $width) (h : index ≤ $last) :
+    ($a index).sum = ringSuccessor $last index := by
+  ${sum.bvDecideTactic(specifications: specification)}
+
+-- A separate lookahead can use the same law, but is not needed to
+-- describe the enabled counter's next address.
+theorem $c.lookAheadAgrees (s : $c.State) (clk : BitVec 1)
+    (h : s.count ≤ $last) :
+    ($a s.count).sum = ($c.step s 1#1 clk 0#1).count := by
+  rw [$a.lookAhead s.count h, $c.advance s 1#1 clk h, if_pos rfl]
+
+${circular == null ? '' : '''
+theorem ${circular.topName}.advance (s : ${circular.topName}.State)
+    (clk en : BitVec 1) (h : s.current ≤ $last) :
+    (${circular.topName}.step s clk 0#1 en).current =
+      if en = 1#1 then ringSuccessor $last s.current else s.current := by
+  ${circular.bvDecideTactic(specifications: specification)}
+'''}
+''',
+            others: [sum, if (circular != null) circular],
+            suffix: 'RingPointer_D$depth',
+            imports: const ['RohdHcl.Spec.Fifo'],
+            opens: const ['RohdHcl.Spec']);
+      }
+      await checks.run();
+    });
+
     test('two composed ready/valid stages transfer with latency 2', () async {
       final model = await _pipeline();
       final t = model.topName;

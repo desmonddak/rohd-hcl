@@ -11,6 +11,21 @@ import Rohd.Core
 
 namespace RohdHcl.Spec
 
+/-- Unit advance of an index in `0..last`, with wrap at `last`. -/
+def ringSuccessor (last index : BitVec width) : BitVec width :=
+  if index = last then 0 else index + 1#width
+
+theorem ringSuccessor_inRange {last index : BitVec width} (hw : 0 < width)
+    (h : index ≤ last) : ringSuccessor last index ≤ last := by
+  by_cases he : index = last
+  · simp [ringSuccessor, he, BitVec.le_def]
+  · have hlt : index.toNat < last.toNat :=
+      Nat.lt_of_le_of_ne (BitVec.le_def.mp h) (BitVec.toNat_ne_iff_ne.mpr he)
+    have hfit : index.toNat + 1 < 2 ^ width := Nat.lt_of_le_of_lt (by omega) last.isLt
+    rw [ringSuccessor, ite_eq_right he, BitVec.le_def, BitVec.toNat_add, BitVec.toNat_one hw,
+      Nat.mod_eq_of_lt hfit]
+    omega
+
 /-- Logical contents of a FIFO. Index zero is the oldest retained item.
 Only indices strictly below `used` describe retained items. -/
 structure FifoView (State Data : Type) (countWidth : Nat) where
@@ -84,6 +99,6 @@ theorem FifoView.Advances.holdsHead {view : FifoView State Data k}
   have nz : view.used s ≠ 0 := by
     intro hz
     simp [hz] at hne
-  simpa using h.2.2.1 0 (by rw [if_neg nz]; simpa using hne)
+  simpa using h.2.2.1 0 (by rw [ite_eq_right nz]; simpa using hne)
 
 end RohdHcl.Spec

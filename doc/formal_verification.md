@@ -558,11 +558,32 @@ physical storage; the generated implementations are certified at
 these concrete geometries. This is a theorem-based proof in Lean,
 not automatic substitution of a reference through `LeanModel.abstracted`.
 
+#### Sharing FIFO pointer arithmetic
+
+[`ringSuccessor`](../lean/RohdHcl/Spec/Fifo.lean) advances once and wraps at
+the last legal address. Its in-range theorem is proved for every positive
+address width. The [pointer checks](../test/formal/hcl/lean_hcl_components_test.dart)
+show that `Counter.simple` with unit increment and a standalone `Sum`
+both implement this law at depths 1, 3, 5 and 8. They also show that reset
+sets the counter to the prefill count modulo depth. `CircularPointer`
+agrees on the unit step at the three depths it supports.
+
+Reusing the law does not require substituting the general-purpose
+counter hardware. In an isolated depth-5 read/write pointer and
+full-detection slice, Yosys 0.33 `synth -flatten` counted 31 cells for
+the FIFO's increment-and-wrap logic, 242 for two counters with a
+separate `Sum` for lookahead, and 177 when the write counter's next
+value was shared. The existing variable-increment `CircularPointer`
+in the same slice used 61 cells and does not provide prefill reset or
+next-address lookahead. These counts exclude the memory and occupancy
+counter. The FIFO keeps the small RTL and shares the next write
+address between pointer update and full detection.
+
 Limits of generated reference substitution. A contract stands only for a
 submodule placed directly in the component, so a choice made further down
-still shows in the model and is
-proved for each. Widths must be concrete and the model two-state. A
-reference with state must hold it in registers of its own, and has to
+still shows in the model and is proved for each. Widths must be concrete and
+the model two-state. A reference with state must hold it in registers of
+its own, and has to
 match the module cycle for cycle, so it cannot yet say "a queue, of
 whatever latency". And a contract is of a module and not of its class:
 `OnesComplementAdder`, `CompoundAdder` and `SignMagnitudeAdderBase` extend
