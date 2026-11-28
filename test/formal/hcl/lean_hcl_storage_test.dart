@@ -151,14 +151,8 @@ String fifoTheorems(LeanModel model, Fifo fifo) {
   final whole = depth == 1 << address;
 
   /// What the storage in [s] holds at [a].
-  String held(String s, String a) => '($definition.cycle $s.$field${[
-        for (final port in ports.entries)
-          switch (port.key) {
-            'rd_en_0' => ' 1#1',
-            'rd_addr_0' => ' $a',
-            _ => ' 0#${port.value.width}'
-          }
-      ].join()}).out.rd_data_0';
+  String held(String s, String a) =>
+      leanMemoryRead(definition, ports, '$s.$field', a);
 
   String entry(String name, String a) =>
       whole ? '' : ' ($name : $a < $depth#$address)';
@@ -172,11 +166,7 @@ String fifoTheorems(LeanModel model, Fifo fifo) {
   const any = 'clk reset we d re';
 
   /// How many beats [s] holds, by its pointers.
-  String beats(String s) => '(if $s.full = 1#1 then $depth#$count else '
-      'if $s.rdPointer ≤ $s.wrPointer '
-      'then ($s.wrPointer - $s.rdPointer).setWidth $count '
-      'else ($s.wrPointer.setWidth $count + $depth#$count '
-      '- $s.rdPointer.setWidth $count))';
+  String beats(String s) => leanFifoCount(s, depth, count);
   // What holds of every state that can be reached: the pointers are at
   // entries, and a full FIFO has them together.
   final sound = '${entry('hw', 's.wrPointer')}${entry('hr', 's.rdPointer')} '

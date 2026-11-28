@@ -529,8 +529,38 @@ read that is not enabled or is of no entry, and so does the reference.
 Nothing here relies on that: every read in these theorems is enabled and
 of an entry.
 
-Limits. A contract stands only for a submodule placed directly in the
-component, so a choice made further down still shows in the model and is
+#### Ready/valid wrappers from FIFO laws
+
+The [FIFO contract](../lean/RohdHcl/Spec/Fifo.lean) describes logical
+contents by occupancy and index, with index zero the oldest item. It
+does not prescribe addresses, pointer arithmetic, storage implementation,
+or the value of an invalid payload. A legal cycle returns the old head
+on a dequeue, preserves the order of every retained item, and appends
+an accepted item. An empty fall-through transfer retains nothing.
+
+The [wrapper proofs](../test/formal/hcl/lean_hcl_fifo_contract_test.dart)
+first prove those laws of the generated `Fifo`. They then prove
+`ReadyValidFifo` and ring-backed `ReadyValidQueue` against the laws,
+with the core transition and storage view kept opaque while checking
+the wrappers. The two legacy admission policies share one child proof.
+The checks cover no acceptance while full unless the policy permits
+replacement and a head transfers, stable valid and data under stall,
+registered versus fall-through visibility, and synchronous clear.
+For the ring queue they also prove that occupancy and the almost-full
+and almost-empty flags describe retained items. The invariant is
+proved to hold over any number of steps after reset or flush, not
+just a bounded trace.
+
+The checked geometries use 4-bit beats: legacy depth 3 with both
+replacement settings, registered ring at depths 1 and 3, and
+fall-through ring at depth 3. The logical laws are independent of
+physical storage; the generated implementations are certified at
+these concrete geometries. This is a theorem-based proof in Lean,
+not automatic substitution of a reference through `LeanModel.abstracted`.
+
+Limits of generated reference substitution. A contract stands only for a
+submodule placed directly in the component, so a choice made further down
+still shows in the model and is
 proved for each. Widths must be concrete and the model two-state. A
 reference with state must hold it in registers of its own, and has to
 match the module cycle for cycle, so it cannot yet say "a queue, of

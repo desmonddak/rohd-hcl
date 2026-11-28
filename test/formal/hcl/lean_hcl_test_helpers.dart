@@ -167,6 +167,27 @@ final storageContract = LeanContract.reference('Storage',
             'cell_$entry := s.d0_$entry'
         ].join(', ')} }');
 
+/// Reads [address] from the first read port of the Lean [definition] at
+/// [state], with its read enable set and all unrelated inputs zero.
+String leanMemoryRead(String definition, Map<String, Logic> ports, String state,
+        String address) =>
+    '($definition.cycle $state${[
+      for (final port in ports.entries)
+        switch (port.key) {
+          'rd_en_0' => ' 1#1',
+          'rd_addr_0' => ' $address',
+          _ => ' 0#${port.value.width}'
+        }
+    ].join()}).out.rd_data_0';
+
+/// Occupancy of a FIFO of [capacity] from the ring pointers and full bit.
+String leanFifoCount(String state, int capacity, int countWidth) =>
+    '(if $state.full = 1#1 then $capacity#$countWidth else '
+    'if $state.rdPointer ≤ $state.wrPointer '
+    'then ($state.wrPointer - $state.rdPointer).setWidth $countWidth '
+    'else ($state.wrPointer.setWidth $countWidth + $capacity#$countWidth '
+    '- $state.rdPointer.setWidth $countWidth))';
+
 /// A free signal to drive an input of a component under proof.
 Logic leanInput(String name, int width) => Logic(name: name, width: width);
 
