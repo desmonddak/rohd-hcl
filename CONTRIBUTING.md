@@ -165,7 +165,10 @@ configuration of each region compares ROHD's simulation with the generated
 SystemVerilog in Icarus Verilog and with a Lean model, on inputs made up
 from the ports. A parameter that is a function is given what fits it: the
 constructors of that type, an operator on signals, or a function that makes
-up what it returns. If a class cannot be built from its signature and has a
+up what it returns. Packed typed values can use ROHD's identity codec.
+If the uniform sizes fail, exploration also tries one numeric or width
+boundary at a time in a small configuration. The constructor still decides
+which arguments work. If a class cannot be built from its signature and has a
 `Configurator`, exploration can use that example. The reports are written
 to `build/exploration`: one page for each class and an index.
 `--budget` and `--elaboration` set the

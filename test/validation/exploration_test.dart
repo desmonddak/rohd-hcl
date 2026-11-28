@@ -105,7 +105,7 @@ void main() {
     expect(tree.fromSignature, isFalse);
     expect(tree.obstacle, 'a function is needed at operation');
 
-    final cached = (await explore([
+    final replay = await explore([
       '--out',
       out.path,
       '--jobs',
@@ -115,10 +115,19 @@ void main() {
       '0',
       '--no-lean',
       'RippleCarryAdder',
-    ])).single;
+      'Serializer',
+      'TypedStaticPermutation',
+    ]);
+    final replayByName = {for (final report in replay) report.name: report};
+    final cached = replayByName['RippleCarryAdder']!;
     expect(cached.reusedDiscovery, isTrue);
     expect(cached.regions.map((r) => r.toJson()),
         adder.regions.map((r) => r.toJson()));
     expect(cached.outcomes.keys, [CheckOutcome.pending]);
+    // The generator can now supply the packed codec and find a legal
+    // one-element permutation, without a configurator.
+    for (final name in ['Serializer', 'TypedStaticPermutation']) {
+      expect(replayByName[name]!.fromSignature, isTrue, reason: name);
+    }
   });
 }
