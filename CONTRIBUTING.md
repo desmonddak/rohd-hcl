@@ -139,6 +139,14 @@ that configuration on the operands from `sampledOperands`
 spend simulation on what the proof does not cover: other configurations,
 clocked behavior, and other simulators.
 
+Where a configuration can be both enumerated and proved, state it once as a
+`CompleteObligation` and call `expectCompleteChecks`, which runs the
+cheaper of the two and never enumerates in place of a rejected theorem.
+Without Lean it enumerates what fits its budget and skips the test for the
+rest. Check separately what neither method states, such as the generated
+SystemVerilog. `PlainAdderCheck` in
+`test/formal/hcl/lean_hcl_test_helpers.dart` is the pattern.
+
 A proof at selected widths does not replace an exhaustive parameter sweep.
 The `FloatToFixed` narrowing test still drives every finite input at each
 geometry and checks the outputs that fit. It saves work by computing the

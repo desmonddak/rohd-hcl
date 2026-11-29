@@ -772,38 +772,81 @@ building the components and comparing the models with ROHD and Icarus. A
 regression gets faster only where the record is kept, as it is on a
 developer's machine and, through a cache of the record, in CI.
 
-#### Pilot: choosing a complete adder check
+#### Choosing between a proof and enumeration
 
-Run the [adder matrix pilot](../tool/validation/adder_matrix.dart) with:
+Where every input of a configuration can also be enumerated, a test states
+the obligation once and lets the cheaper complete method discharge it.
+`CompleteObligation` (`package:rohd/lean.dart`) names a property with the
+number of cases, a check of one case, and the Lean checks that prove it
+for all of them. `expectCompleteChecks` then decides for each obligation:
+
+| Situation | What runs |
+| --- | --- |
+| Lean is not installed | Enumeration, if it fits the budget. Otherwise the obligation is reported as not checked and the test is skipped. |
+| `ROHD_REQUIRE_LEAN=1` | The proof, made or reused. Missing Lean is a failure. |
+| The proof is recorded as made | Nothing more: the record is the check. |
+| The proof is not recorded | Whichever is expected to cost less. |
+| The obligation is a premise of another proof | The proof. |
+
+Enumeration is costed from a timed sample of its cases, using an unbounded
+count so that 2^129 cases cannot look affordable, and it must fit a budget
+of 20 seconds. A proof that is not recorded is costed at what it took the
+last time it was made, or at three seconds if it never was. Preparing a
+theorem is itself work, so where enumeration is expected to cost no more
+than the preparation did last time, the cases are enumerated and Lean is
+not consulted. These measurements only choose between two complete
+methods: a wrong estimate costs time, never coverage.
+
+A counterexample fails the test under either method. A theorem that Lean
+rejects fails it and is not enumerated instead. The two methods must
+state the same property of the same hardware; what neither states, such
+as agreement of the generated SystemVerilog, is checked separately
+whichever is chosen.
+
+The plain adders are checked this way (`PlainAdderCheck` in
+`test/formal/hcl/lean_hcl_test_helpers.dart`). At 4 bits an adder has at
+most 512 inputs, which take 10 to 110 milliseconds to enumerate against
+0.3 to 1.4 seconds for a fresh proof, so they are enumerated unless Lean is
+required or the proof is already recorded and quicker to look up. At 13
+and 64 bits enumeration would take hours or longer and the
+proof is the only complete method; without Lean those cells are reported
+as not checked. After a change that sets the adder proofs aside, the 4-bit
+test takes 1.2 seconds instead of 4.3, and the three adder tests together
+18.3 seconds instead of 18.7. With every proof recorded they take 3.3
+seconds either way.
+
+That small difference is the general result for this suite. The proofs
+kept in the regression are of domains of 2^16 inputs or more, where a
+proof is already the cheaper complete method, or the only one. The
+compression-product matrix above is an example: enumerating its 2^17
+inputs would take about 50 minutes, against 50 seconds for a fresh proof,
+so its fallback without Lean remains the original 256-vector sweep, which
+is a sample and is not presented as complete.
+
+The [adder matrix](../tool/validation/adder_matrix.dart) reports the same
+choice for a matrix of cells without being part of the regression:
 
 ```sh
-dart run tool/validation/adder_matrix.dart
+dart run tool/validation/adder_matrix.dart [--widths=FIRST-LAST] [--calibrate]
 ```
 
-The pilot uses the same concrete 4-, 13-, and 64-bit configurations as the
-arithmetic proofs. Each row asks for the full-width unsigned sum on every
-known-bit input, including both carry values when there is a carry port.
-It estimates enumeration from measured checks of a few inputs, using an
-unbounded count of the complete domain. It compares that estimate with
-the cost of preparing and looking up an exact current adder proof. A fresh
-proof without a measured cost is budgeted at the full per-case allowance.
-`--calibrate` runs both methods for the two small carry-in calibration
-cases and reports which was faster. Use an empty `ROHD_CACHE` to measure
-fresh proofs, then repeat against the same directory to measure reuse.
+By default it covers the 22 cells of the arithmetic proofs. `--widths`
+covers every architecture, with and without a carry in, at each width in
+the range. Each JSON line gives a cell's domain, the method, the reason,
+both estimates, and what the method took; a final line counts the cells
+by method. A method is stopped after a minute, and its cell is then
+pending. `--calibrate` also runs the method that was not chosen on two
+small cells. Use an empty `ROHD_CACHE` to measure fresh proofs and the
+same directory again to measure reuse. The exit status is 1 if an adder is
+wrong and 2 if a cell was not checked completely.
 
-The JSON Lines report gives the domain, method, reason, estimated cost,
-planning time, and actual outcome for each cell. The budget limits work
-on the selected check; preparing a model and starting Lean also cost
-time. If neither complete method is available or a chosen check runs out
-of time, the row is pending and the command exits with status 2. A
-counterexample fails the command; it does not select the other method.
-Without optional Lean, affordable exhaustive cases still run. With
-`ROHD_REQUIRE_LEAN=1`, missing Lean is a failure.
-
-This pilot does not change standard regression selection. In particular,
-enumeration cannot justify a theorem used by a parent, and the adder
-matrix says nothing about unknown bits, timing, other parameters, or
-agreement across backends. Those checks remain separate.
+With `--widths=1-12` and nothing recorded, the 144 cells were checked
+completely in 41 seconds: 91 by enumerating 1.6 million cases in 11
+seconds, and 53 by proofs. The methods cross over between 7 and 9 bits,
+depending on the architecture. A second run reused the 53 proofs and took
+12 seconds. The sample overestimates enumeration by a factor of two to
+four, since the simulator runs faster once warm, which errs towards the
+proof and never past the budget.
 
 ### A running Lean process and a record of checks
 

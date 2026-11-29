@@ -12,6 +12,7 @@ import 'dart:io';
 
 import 'package:rohd/lean.dart';
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 
 /// A component, and the statement of what it computes as the binders and
@@ -55,6 +56,106 @@ Iterable<PlainAdderCase> get plainAdderMatrix sync* {
   for (final tag in ['PrefixRipple', 'Sklansky', 'KoggeStone', 'BrentKung']) {
     yield (architecture: tag, width: 13, carryIn: false);
   }
+}
+
+/// The specification definitions that the integer arithmetic proofs unfold
+/// before `bv_decide`.
+const leanArithmeticSpecifications = [
+  'addWide',
+  'addWideCarry',
+  'signedValue',
+  'orScan',
+  'lowestSet',
+  'magnitudeWide',
+  'isLog2Ceil',
+  'isCeilDivide',
+];
+
+/// A plain adder on inputs of its own, with the law it is to meet: on every
+/// known input, its sum is the full-width sum of its operands and carry in.
+class PlainAdderCheck {
+  /// The architecture and geometry of [adder].
+  final PlainAdderCase cell;
+
+  /// The first operand.
+  final Logic a;
+
+  /// The second operand.
+  final Logic b;
+
+  /// The carry in, if [cell] has one.
+  final Logic? carry;
+
+  /// The adder that the law is about.
+  late final Adder adder =
+      plainAdderGenerators[cell.architecture]!(a, b, carryIn: carry);
+
+  late final BigInt _mask = (BigInt.one << cell.width) - BigInt.one;
+
+  /// The adder of [cell].
+  PlainAdderCheck(this.cell)
+      : a = leanInput('a', cell.width),
+        b = leanInput('b', cell.width),
+        carry = cell.carryIn ? leanInput('c', 1) : null;
+
+  /// How many inputs the adder has.
+  BigInt get cases => BigInt.one << (2 * cell.width + (cell.carryIn ? 1 : 0));
+
+  /// The operands and carry in of the input numbered [index].
+  (BigInt, BigInt, BigInt) _operands(BigInt index) =>
+      (index & _mask, (index >> cell.width) & _mask, index >> (2 * cell.width));
+
+  /// Simulates the input numbered [index] and throws if the sum is wrong.
+  void check(BigInt index) {
+    final (x, y, c) = _operands(index);
+    a.put(x);
+    b.put(y);
+    carry?.put(c);
+    final expected = LogicValue.ofBigInt(x + y + c, cell.width + 1);
+    if (adder.sum.value != expected) {
+      throw StateError('${claim.name}: $x + $y + $c gave '
+          '${adder.sum.value}, expected $expected.');
+    }
+  }
+
+  /// The law as a theorem about the model named `top`.
+  LeanClaim get claim => (
+        name: '${cell.architecture}_W${cell.width}'
+            '${cell.carryIn ? '_Cin' : ''}',
+        build: () => adder,
+        statement: (t) => cell.carryIn
+            ? '(a b : BitVec ${cell.width}) (c : BitVec 1) :\n'
+                '    ($t a b c).sum = addWideCarry a b c'
+            : '(a b : BitVec ${cell.width}) :\n'
+                '    ($t a b).sum = addWide a b',
+      );
+
+  /// The law, to be checked on every input or proved as [claim], whichever
+  /// costs less; see [checkCompletely].
+  CompleteObligation get obligation =>
+      CompleteObligation('LeanArith_${claim.name}', cases: cases, check: check,
+          proof: () async {
+        final checks = LeanChecks();
+        await addLeanClaim(checks, claim,
+            prefix: 'LeanArith_', specifications: leanArithmeticSpecifications);
+        return checks;
+      });
+
+  /// Every input with its sum, for a simulator of the generated hardware.
+  /// Only an adder narrow enough to enumerate has so few.
+  List<Vector> get vectors => [
+        for (var index = BigInt.zero; index < cases; index += BigInt.one)
+          () {
+            final (x, y, c) = _operands(index);
+            return Vector({
+              'a': x,
+              'b': y,
+              if (cell.carryIn) 'carryIn': c,
+            }, {
+              'sum': x + y + c
+            });
+          }()
+      ];
 }
 
 /// Runs [prove] or, only if optional Lean is absent, [simulate].
@@ -409,6 +510,54 @@ Logic leanInput(String name, int width) => Logic(name: name, width: width);
 /// simulation on every input rather than on a sample.
 const leanExhaustiveInputBits = 10;
 
+/// Adds to [checks] the translation of the component of [claim], compared
+/// with ROHD's simulation of it, and the claim itself. This is what
+/// [proveLeanClaims] does for each claim, and its arguments mean the same,
+/// with [refuted] for a claim that Lean is to reject.
+Future<void> addLeanClaim(
+  LeanChecks checks,
+  LeanClaim claim, {
+  required String prefix,
+  String unfold = '',
+  List<String> specifications = const [],
+  bool systemVerilog = false,
+  int satSeconds = 10,
+  bool refuted = false,
+  List<String> imports = const ['Rohd.Spec.Arith'],
+  List<String> opens = const ['Rohd.Spec'],
+}) async {
+  final module = claim.build();
+  if (!module.hasBuilt) {
+    await module.build();
+  }
+  final model = LeanModel(module,
+      synthesizer: LeanSynthesizer(library: 'RohdHcl'),
+      name: '$prefix${claim.name}');
+  final inputBits =
+      module.inputs.values.fold(0, (bits, input) => bits + input.width);
+  final guards = refuted
+      ? ''
+      : inputBits <= leanExhaustiveInputBits
+          ? model.exhaustiveGuards()
+          : model.sampledGuards();
+  if (systemVerilog) {
+    expectSystemVerilogAgrees(model);
+  }
+  final decide = model
+      .bvDecideTactic(specifications: specifications)
+      .replaceAll(
+          ' bv_decide', ' bv_decide (config := { timeout := $satSeconds })');
+  checks.add(
+      model,
+      '''
+$guards
+theorem ${model.topName}_correct ${claim.statement(model.topName)} := by
+  ${unfold.isEmpty ? '' : '$unfold\n  '}$decide
+''',
+      imports: imports,
+      opens: opens);
+}
+
 /// Translates the component of each of [claims], checks each translation
 /// against ROHD's simulation of the component, and proves each claim for
 /// all inputs, in one Lean build.
@@ -443,32 +592,13 @@ Future<void> proveLeanClaims(
 }) async {
   final checks = LeanChecks();
   for (final claim in claims) {
-    final module = claim.build();
-    await module.build();
-    final model = LeanModel(module,
-        synthesizer: LeanSynthesizer(library: 'RohdHcl'),
-        name: '$prefix${claim.name}');
-    final inputBits =
-        module.inputs.values.fold(0, (bits, input) => bits + input.width);
-    final guards = refutedBy != null
-        ? ''
-        : inputBits <= leanExhaustiveInputBits
-            ? model.exhaustiveGuards()
-            : model.sampledGuards();
-    if (systemVerilog) {
-      expectSystemVerilogAgrees(model);
-    }
-    final decide = model
-        .bvDecideTactic(specifications: specifications)
-        .replaceAll(
-            ' bv_decide', ' bv_decide (config := { timeout := $satSeconds })');
-    checks.add(
-        model,
-        '''
-$guards
-theorem ${model.topName}_correct ${claim.statement(model.topName)} := by
-  ${unfold.isEmpty ? '' : '$unfold\n  '}$decide
-''',
+    await addLeanClaim(checks, claim,
+        prefix: prefix,
+        unfold: unfold,
+        specifications: specifications,
+        systemVerilog: systemVerilog,
+        satSeconds: satSeconds,
+        refuted: refutedBy != null,
         imports: imports,
         opens: opens);
   }

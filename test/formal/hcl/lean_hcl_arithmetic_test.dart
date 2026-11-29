@@ -14,6 +14,7 @@ library;
 
 import 'package:rohd/lean.dart';
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
@@ -30,35 +31,14 @@ typedef _Claim = LeanClaim;
 Future<void> _prove(List<_Claim> claims, {bool systemVerilog = false}) =>
     proveLeanClaims(claims,
         prefix: 'LeanArith_',
-        specifications: _specifications,
+        specifications: leanArithmeticSpecifications,
         systemVerilog: systemVerilog);
 
-/// The specification definitions unfolded before `bv_decide`.
-const _specifications = [
-  'addWide',
-  'addWideCarry',
-  'signedValue',
-  'orScan',
-  'lowestSet',
-  'magnitudeWide',
-  'isLog2Ceil',
-  'isCeilDivide',
-];
-
-/// The sum of an adder is the full-width sum of its operands and carry in.
-_Claim _adder(PlainAdderCase cell) {
-  final (architecture: tag, :width, :carryIn) = cell;
-  final generator = plainAdderGenerators[tag]!;
-  return (
-    name: '${tag}_W$width${carryIn ? '_Cin' : ''}',
-    build: () => generator(_in('a', width), _in('b', width),
-        carryIn: carryIn ? _in('c', 1) : null),
-    statement: (t) => carryIn
-        ? '(a b : BitVec $width) (c : BitVec 1) :\n'
-            '    ($t a b c).sum = addWideCarry a b c'
-        : '(a b : BitVec $width) :\n    ($t a b).sum = addWide a b',
-  );
-}
+/// The adders of the matrix that are [width] wide, each with its law.
+List<PlainAdderCheck> _adders(int width) => [
+      for (final cell in plainAdderMatrix)
+        if (cell.width == width) PlainAdderCheck(cell),
+    ];
 
 /// A compound adder produces the sum and the sum plus one.
 _Claim _compound(
@@ -106,26 +86,32 @@ void main() {
 
   group('adders', () {
     test('every architecture adds at width 4', () async {
-      // The width that the simulation tests exhaust.
-      await _prove([
-        for (final cell in plainAdderMatrix)
-          if (cell.width == 4) _adder(cell),
-      ], systemVerilog: true);
+      // Few enough inputs to enumerate, so each is checked on every input
+      // by whichever of that and its proof costs less.
+      final adders = _adders(4);
+      await expectCompleteChecks([for (final each in adders) each.obligation]);
+      // Neither says anything of the generated SystemVerilog.
+      for (final each in adders) {
+        if (!each.adder.hasBuilt) {
+          await each.adder.build();
+        }
+        SimCompare.checkIverilogVector(each.adder, each.vectors);
+      }
     });
 
     test('every architecture adds at width 64', () async {
       // 2^129 operand combinations each; simulation samples 30.
-      await _prove([
-        for (final cell in plainAdderMatrix)
-          if (cell.width == 64) _adder(cell),
-      ]);
+      final outcomes = await expectCompleteChecks(
+          [for (final each in _adders(64)) each.obligation]);
+      expect(outcomes.map((outcome) => outcome.method),
+          everyElement(anyOf(isNull, ValidationMethod.proof)));
     });
 
     test('prefix trees add at a width that makes them irregular', () async {
-      await _prove([
-        for (final cell in plainAdderMatrix)
-          if (cell.width == 13) _adder(cell),
-      ]);
+      final outcomes = await expectCompleteChecks(
+          [for (final each in _adders(13)) each.obligation]);
+      expect(outcomes.map((outcome) => outcome.method),
+          everyElement(anyOf(isNull, ValidationMethod.proof)));
     });
   });
 
