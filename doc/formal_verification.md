@@ -588,13 +588,18 @@ theorem-based proof in Lean, not automatic substitution of a reference
 through `LeanModel.abstracted`.
 
 The 8-bit proofs and the [Dart and Icarus traces](../test/flow_control/ready_valid/queues/ready_valid_queue_icarus_test.dart)
-use the same queue fixture. The theorem covers known-bit sequences after
-clear, so the two 300-cycle random checks at that geometry are replaced
-by short traces through reset, the two empty-queue latencies, stall,
-full replacement, wrap, drain, and flush. Those traces still check the
-sampling edges and the generated RTL. Other depths, register-backed
-queues, typed payloads, and behavior on unknown inputs are not covered
-by this substitution.
+use the same queue fixture. The `eight-bit ring fixtures preserve transfers`
+test runs the two 300-cycle random checks if Lean is unavailable. With Lean
+available it checks the proof for this fixture instead, reusing a prior
+pass only when the model, claim, imports, and toolchain still match. A failed
+proof fails the test; it does not fall back to simulation. With
+`ROHD_REQUIRE_LEAN=1`, missing Lean is also a failure.
+
+The short Dart and Icarus traces run in either case. They check the sampling
+edges and the generated RTL through reset, both empty-queue latencies,
+stall, full replacement, wrap, drain, and flush. Other depths,
+register-backed queues, typed payloads, and behavior on unknown inputs are
+not covered by this substitution.
 
 #### Comparing queue streams without fixing latency
 

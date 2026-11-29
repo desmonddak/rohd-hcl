@@ -14,6 +14,8 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'dart:io';
+
 import 'package:rohd/lean.dart';
 import 'package:rohd/rohd.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
@@ -564,10 +566,25 @@ ${_fromFifoContract(model, fifo)}
   );
 
   test(
-    'the eight-bit ring simulator fixtures satisfy the FIFO contract',
-    () => _proveRingPair(
-      ringQueueProofFixture,
-      suffix: '_W$ringQueueProofWidth',
-    ),
+    'eight-bit ring fixtures preserve transfers',
+    () async {
+      if (findLake() == null &&
+          Platform.environment['ROHD_REQUIRE_LEAN'] != '1') {
+        for (final policy in ringQueueProofPolicies) {
+          await Simulator.reset();
+          await expectQueueTransfers(
+            storage: ReadyValidQueueStorage.ring,
+            policy: policy,
+            depth: ringQueueProofDepth,
+            payloadWidth: ringQueueProofWidth,
+          );
+        }
+      } else {
+        await _proveRingPair(
+          ringQueueProofFixture,
+          suffix: '_W$ringQueueProofWidth',
+        );
+      }
+    },
   );
 }

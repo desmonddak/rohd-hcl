@@ -8,8 +8,6 @@
 // Author: Desmond A. Kirkpatrick <desmond.a.kirkpatrick@intel.com>
 
 import 'dart:async';
-import 'dart:collection';
-import 'dart:math';
 
 import 'package:rohd/rohd.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
@@ -72,100 +70,22 @@ void main() {
   for (final storage in ReadyValidQueueStorage.values) {
     for (final policy in ReadyValidQueuePolicy.values) {
       for (final depth in [1, 3]) {
-        // The FIFO contract covers arbitrary known-bit traces of this
-        // fixture. Its directed Dart and RTL traces run in the Icarus file.
+        // The formal suite runs the proof or this simulation for these cases.
         if (storage == ReadyValidQueueStorage.ring &&
             depth == ringQueueProofDepth &&
             payloadWidth == ringQueueProofWidth &&
             ringQueueProofPolicies.contains(policy)) {
           continue;
         }
-        test('$storage $policy depth $depth preserves transfers', () async {
-          final clk = SimpleClockGenerator(10).clk;
-          final reset = Logic();
-          final flush = Logic();
-          final upstream =
-              ReadyValidInterface(Logic(name: 'input', width: payloadWidth));
-          final downstream =
-              ReadyValidInterface(Logic(name: 'output', width: payloadWidth));
-          final queue = ReadyValidQueue<Logic>(
-            clk: clk,
-            reset: reset,
-            flush: flush,
-            upstream: upstream,
-            downstream: downstream,
-            depth: depth,
-            policy: policy,
+        test(
+          '$storage $policy depth $depth preserves transfers',
+          () => expectQueueTransfers(
             storage: storage,
-            almostFullThreshold: depth - 1,
-            almostEmptyThreshold: 1,
-          );
-          await queue.build();
-          unawaited(Simulator.run());
-          reset.inject(1);
-          flush.inject(0);
-          upstream.valid.inject(0);
-          upstream.data.inject(0);
-          downstream.ready.inject(0);
-          await clk.nextPosedge;
-          await clk.nextNegedge;
-          reset.inject(0);
-
-          final expected = ListQueue<int>();
-          final random = Random(923);
-          try {
-            for (var cycle = 0; cycle < 300; cycle++) {
-              final value = random.nextInt(1 << payloadWidth);
-              upstream.valid.inject(random.nextBool() ? 1 : 0);
-              upstream.data.inject(value);
-              downstream.ready.inject(random.nextBool() ? 1 : 0);
-
-              expect(queue.occupancy.value.toInt(), expected.length,
-                  reason: 'cycle $cycle');
-              expect(queue.empty.value.toBool(), expected.isEmpty);
-              expect(queue.full.value.toBool(), expected.length == depth);
-              expect(queue.almostFull.value.toBool(),
-                  expected.length >= depth - 1);
-              expect(queue.almostEmpty.value.toBool(), expected.length <= 1);
-
-              await clk.nextPosedge;
-              final inputAccepted = upstream.ready.previousValue!.toBool() &&
-                  upstream.valid.previousValue!.toBool();
-              final outputValid = downstream.valid.previousValue!.toBool();
-              final outputAccepted =
-                  outputValid && downstream.ready.previousValue!.toBool();
-              if (outputValid) {
-                if (expected.isEmpty) {
-                  expect(policy, ReadyValidQueuePolicy.fallThrough);
-                  expect(downstream.data.previousValue!.toInt(), value);
-                } else {
-                  expect(downstream.data.previousValue!.toInt(), expected.first,
-                      reason: 'cycle $cycle');
-                }
-              }
-              if (outputAccepted && expected.isNotEmpty) {
-                expected.removeFirst();
-                if (inputAccepted) {
-                  expected.addLast(value);
-                }
-              } else if (inputAccepted && !outputAccepted) {
-                expected.addLast(value);
-              }
-
-              await clk.nextNegedge;
-            }
-
-            upstream.valid.inject(0);
-            downstream.ready.inject(0);
-            flush.inject(1);
-            await clk.nextPosedge;
-            await clk.nextNegedge;
-            expect(queue.occupancy.value.toInt(), 0);
-            expect(queue.empty.value.toBool(), isTrue);
-          } finally {
-            await Simulator.endSimulation();
-          }
-        });
+            policy: policy,
+            depth: depth,
+            payloadWidth: payloadWidth,
+          ),
+        );
       }
     }
   }
