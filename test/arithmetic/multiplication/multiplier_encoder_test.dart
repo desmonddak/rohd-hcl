@@ -175,6 +175,22 @@ void main() {
     SimCompare.checkIverilogVector(dut, vectors);
   });
 
+  test('evaluating partial products adds no logic to the design', () {
+    final pp = PartialProductGenerator(
+        Logic(width: 4), Logic(width: 4), RadixEncoder(4));
+    StopBitsSignExtension(pp).signExtend();
+    pp.multiplicand.put(5);
+    pp.multiplier.put(3);
+    List<int> loads() => [
+          for (final row in pp.partialProducts)
+            for (final bit in row) bit.dstConnections.length
+        ];
+    final before = loads();
+    expect(pp.evaluate(), BigInt.from(15));
+    expect(pp.evaluate(), BigInt.from(15));
+    expect(loads(), before);
+  });
+
   group('unified signedness controls', () {
     for (final radix in [2, 4]) {
       for (final extension

@@ -34,10 +34,17 @@ extension EvaluateLivePartialProduct on PartialProductGeneratorBase {
     final maxW = maxWidth();
     var accum = BigInt.from(0);
     for (var row = 0; row < rows; row++) {
-      final pp = partialProducts[row].rconcat().value;
-      final value = pp.zeroExtend(maxW) << rowShift[row];
-      if (pp.isValid) {
-        accum += value.toBigInt();
+      // Read from the signals as they are: putting them together would add
+      // logic to the design each time this is called.
+      final bits = partialProducts[row];
+      if (bits.every((bit) => bit.value.isValid)) {
+        var value = BigInt.zero;
+        var offset = rowShift[row];
+        for (final bit in bits) {
+          value += bit.value.toBigInt() << offset;
+          offset += bit.width;
+        }
+        accum += value;
       }
     }
     final sum = LogicValue.ofBigInt(accum, maxW).toBigInt();

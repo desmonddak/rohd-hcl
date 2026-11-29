@@ -2,6 +2,7 @@
 
 - Expose the plain-adder specification as `Adder.leanContract` so component proofs can reuse it without depending on the VM-only Lean runner or any configurator. This requires a ROHD version that exports `LeanContract`.
 - Keep the Lean checks that have passed with the sources (`test/formal/lean_proved.txt`, written by `dart run tool/validation/record_proofs.dart`), so that a new checkout or CI run makes only the checks that have changed and the proof tests run where Lean is not installed. `ROHD_IGNORE_CACHE=1` makes every check again.
+- Fix `PartialProductGeneratorBase.evaluate` adding concatenation logic to the design each time it was called, which slowed every later simulation of that design; it now reads the row signals as they are.
 
 ## 0.3.6
 
