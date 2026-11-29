@@ -4,7 +4,26 @@ Development plan; use the [component guide](../README.md) for lasting usage
 documentation and [contribution guidance](../../CONTRIBUTING.md) for workflow.
 
 **Branch:** `hcl-memory-models`  
-**Requires:** `main` (merged P00 foundation), `P01`, `P02`
+**Requires:** `main`, which includes P00, P01, and P02.
+
+## Delivery status
+
+The standalone delivery branch `hcl-memory-models` starts from `origin/main`
+(`72bf5051d`) and contains every P03 module with its focused regressions,
+public exports, and memory documentation. It has no dependency on a later
+family. To keep that boundary:
+
+- `SramScanAssociativeMemoryCore`, `AssociativeInvalidator`, and
+  `KvCacheBlockTableCore` are protocol-neutral action cores. Their ready/valid
+  shells (`SramScanAssociativeMemory`, `ReadyValidAssociativeInvalidator`,
+  `KvCacheBlockTable`) belong to P04 and wrap the cores.
+- `InFlightWindowCore`, `TagRelease`, the `IndexAllocator` contract, and
+  `ProtectedPartialWritePolicy` moved into P03 because P03 modules need them;
+  their former libraries on this branch re-export them.
+- `BankAddressMapper` replaces the separate bank and row calculations in
+  `MemoryBankAdmission` and `BankedSynchronousMemory`.
+- Model-backed FIFO storage, its benchmark cases, and the recorded benchmark
+  report remain with P04's FIFO model scope.
 
 Use this family when a design extends the P00 memory foundation with a new
 addressed-storage policy, memory access composition, specialized backing, or
@@ -78,8 +97,9 @@ The partition is the authoritative ownership inventory. This table lists the cur
 | --- | --- |
 | `memory/access` | `BankAddressMapper`, `IndexedMemoryWriteBypass`, `MemoryBankAdmission`, `MemoryFrontBuffer`, `MemoryPortArbiter`, `OutstandingRequestLimiter`, `ReadResponseBuffer`, `ReadResponseTracker` |
 | `memory/allocation` | `FreeIndexQueue`, `MemoryIndexAllocator` |
-| `memory/associative` | `AssociativeInvalidator`, `ExternalAssociativeMemory`, `SramScanAssociativeMemory`, `SynchronousParallelAssociativeMemory` |
+| `memory/associative` | `AssociativeInvalidator`, `ExternalAssociativeMemory`, `SramScanAssociativeMemoryCore`, `SynchronousParallelAssociativeMemory` |
 | `memory/associative` (P00 baseline) | `AssociativeMatchSelector` |
+| `flow_control/control` | `InFlightWindowCore` |
 | `memory/cache` | `HeadMetadataCache`, `KvCacheBlockTableCore`, `SetAssociativeCacheSidecars` |
 | `memory/contracts` | `SynchronousMemory`, `SynchronousRegisterFile` |
 | `memory/csr` | `CsrSoftwareBlock` (constructed through `CsrBlockBinding`) |

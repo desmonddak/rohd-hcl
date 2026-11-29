@@ -46,7 +46,7 @@ The partition is the authoritative ownership inventory. This table lists the cur
 | --- | --- |
 | `arithmetic/multiplication` | `ReadyValidCarrySaveMultiplier` |
 | `flow_control/arbitration` | `BipartiteArbiter`, `GroupedBipartiteArbiter`, `IterativeBipartiteArbiter`, `MaskRoundRobinArbiter`, `OrderedBipartiteCapacityArbiter`, `RotateRoundRobinArbiter`, `RoundRobinArbiter` |
-| `flow_control/control` | `CountedQueue`, `FramedResourceOwner`, `InFlightWindowCore`, `QueueBank`, `RamLifo`, `RecoveryBarrier`, `RecoveryParticipantBoundary`, `StorageQueue` |
+| `flow_control/control` | `CountedQueue`, `FramedResourceOwner`, `QueueBank`, `RamLifo`, `RecoveryBarrier`, `RecoveryParticipantBoundary`, `StorageQueue` |
 | `flow_control/ready-valid/adapters` | `ReadyOnlyToReadyValidAdapter`, `ReadyValidBufferedMetadataAdapter`, `ReadyValidMetadataAdapter`, `ReadyValidToValidOnlyAdapter`, `ValidOnlyToReadyValidDropAdapter` |
 | `flow_control/ready-valid/buffers` | `ReadyValidSkidBuffer` |
 | `flow_control/ready-valid/cdc` | `ReadyValidAsyncFifo` |
@@ -58,8 +58,8 @@ The partition is the authoritative ownership inventory. This table lists the cur
 | `flow_control/storage` | `Lifo` |
 | `flow_control/ready-valid/transport` | `ValidOnlyDelay` |
 | `memory/access` | `ReadyValidInOrderWriteCoalescingBuffer` |
-| `memory/associative` | `ReadyValidAssociativeInvalidator`, `ReadyValidAssociativeMemory` |
-| `inference/memory` | `ReadyValidKvCacheBlockTable` |
+| `memory/associative` | `ReadyValidAssociativeInvalidator`, `ReadyValidAssociativeMemory`, `SramScanAssociativeMemory` |
+| `inference/memory` | `KvCacheBlockTable` |
 | `inference/routing` | `ReadyValidTensorTileMulticast`, `ReadyValidTensorTileTranspose` |
 
 ## Updating This Plan
