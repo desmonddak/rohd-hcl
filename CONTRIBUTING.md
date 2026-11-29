@@ -144,8 +144,9 @@ Where a configuration can be both enumerated and proved, state it once as a
 cheaper of the two and never enumerates in place of a rejected theorem.
 Without Lean it enumerates what fits its budget and skips the test for the
 rest. Check separately what neither method states, such as the generated
-SystemVerilog. `PlainAdderCheck` in
-`test/formal/hcl/lean_hcl_test_helpers.dart` is the pattern.
+SystemVerilog. `PlainAdderCheck` and `EnumeratedClaim` in
+`test/formal/hcl/lean_hcl_test_helpers.dart` are the pattern. Up to about
+2^12 inputs, simulating every one usually costs less than a fresh proof.
 
 A proof at selected widths does not replace an exhaustive parameter sweep.
 The `FloatToFixed` narrowing test still drives every finite input at each

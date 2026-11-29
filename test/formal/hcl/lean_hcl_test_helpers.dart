@@ -9,6 +9,7 @@
 // Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
 
 import 'dart:io';
+import 'dart:math';
 
 import 'package:rohd/lean.dart';
 import 'package:rohd/rohd.dart';
@@ -156,6 +157,133 @@ class PlainAdderCheck {
             });
           }()
       ];
+}
+
+/// A claim about a component without state, with a check of it on one
+/// input by simulation, so that it can be proved or checked on every input,
+/// whichever costs less.
+///
+/// The two must say the same of the component: [expectCorrect] compares
+/// what it gives with a reference in Dart, as the simulation tests do, and
+/// the claim states it against the specification in Lean.
+class EnumeratedClaim {
+  /// The claim, whose component is built once, on [inputs].
+  final LeanClaim claim;
+
+  /// The signals the component was built on, in the order of its ports.
+  final List<Logic> inputs;
+
+  /// Throws if the component is wrong on what [inputs] now hold.
+  final void Function(Module module) expectCorrect;
+
+  /// How the theorem is named and proved; see [proveLeanClaims].
+  final String prefix;
+
+  /// A tactic run first to unfold the specification.
+  final String unfold;
+
+  /// Further definitions to unfold.
+  final List<String> specifications;
+
+  /// The bound on each SAT search.
+  final int satSeconds;
+
+  /// What the claim imports.
+  final List<String> imports;
+
+  /// What the claim opens.
+  final List<String> opens;
+
+  /// The component.
+  late final Module module = claim.build();
+
+  /// Whether preparing the proof compared the generated SystemVerilog.
+  bool _comparedSystemVerilog = false;
+
+  /// [claim] with [expectCorrect] for one input of the component on
+  /// [inputs].
+  EnumeratedClaim(this.claim,
+      {required this.inputs,
+      required this.expectCorrect,
+      required this.prefix,
+      this.unfold = '',
+      this.specifications = const [],
+      this.satSeconds = 10,
+      this.imports = const ['Rohd.Spec.Arith'],
+      this.opens = const ['Rohd.Spec']});
+
+  /// How many inputs the component has.
+  BigInt get cases =>
+      BigInt.one << inputs.fold(0, (bits, input) => bits + input.width);
+
+  /// Puts the input numbered [index] on [inputs].
+  void drive(BigInt index) {
+    var remaining = index;
+    for (final input in inputs) {
+      input.put(LogicValue.ofBigInt(
+          remaining & ((BigInt.one << input.width) - BigInt.one), input.width));
+      remaining >>= input.width;
+    }
+  }
+
+  /// The claim, to be checked on every input or proved, whichever costs
+  /// less; see [checkCompletely].
+  CompleteObligation get obligation =>
+      CompleteObligation('$prefix${claim.name}', cases: cases, check: (index) {
+        drive(index);
+        expectCorrect(module);
+      }, proof: () async {
+        final checks = LeanChecks();
+        // The inputs that the model is compared on serve for the generated
+        // SystemVerilog too, so that they are simulated once.
+        _comparedSystemVerilog = true;
+        await addLeanClaim(checks,
+            (name: claim.name, build: () => module, statement: claim.statement),
+            prefix: prefix,
+            unfold: unfold,
+            systemVerilog: true,
+            specifications: specifications,
+            satSeconds: satSeconds,
+            imports: imports,
+            opens: opens);
+        return checks;
+      });
+
+  /// Compares the generated SystemVerilog with ROHD's simulation in Icarus
+  /// Verilog, on both ends of the input domain and [samples] inputs
+  /// between, unless preparing the proof has compared them already.
+  /// Neither a proof nor enumeration in ROHD says anything of it.
+  Future<void> expectSystemVerilogAgrees({int samples = 200}) async {
+    if (_comparedSystemVerilog) {
+      return;
+    }
+    if (!module.hasBuilt) {
+      await module.build();
+    }
+    final ports = module.inputs.keys.toList();
+    if (ports.length != inputs.length) {
+      throw StateError('${claim.name}: expected a signal for each of $ports.');
+    }
+    final random = Random(1);
+    final bits = cases.bitLength - 1;
+    SimCompare.checkIverilogVector(module, [
+      for (final index in [
+        BigInt.zero,
+        cases - BigInt.one,
+        for (var sample = 0; sample < samples; sample++)
+          random.nextLogicValue(width: bits).toBigInt(),
+      ])
+        () {
+          drive(index);
+          return Vector({
+            for (final (at, port) in ports.indexed) port: inputs[at].value,
+          }, {
+            for (final output in module.outputs.entries)
+              output.key: output.value.value,
+          });
+        }()
+    ]);
+  }
 }
 
 /// Runs [prove] or, only if optional Lean is absent, [simulate].

@@ -785,7 +785,7 @@ for all of them. `expectCompleteChecks` then decides for each obligation:
 | Lean is not installed | Enumeration, if it fits the budget. Otherwise the obligation is reported as not checked and the test is skipped. |
 | `ROHD_REQUIRE_LEAN=1` | The same choice as when it is optional. Missing Lean is a failure, so nothing is left unchecked. |
 | The proof is recorded as made | Nothing more: the record is the check. |
-| The proof is not recorded | Whichever is expected to cost less. |
+| The proof is not recorded | Whichever is expected to cost less; the proof, if these theorems were passed over for enumeration before. |
 | The obligation is a premise of another proof | The proof. |
 
 Enumeration is costed from a timed sample of its cases, using an unbounded
@@ -816,13 +816,34 @@ test takes 1.2 seconds instead of 4.3, and the three adder tests together
 18.3 seconds instead of 18.7. With every proof recorded they take 3.3
 seconds either way.
 
-That small difference is the general result for this suite. The proofs
-kept in the regression are of domains of 2^16 inputs or more, where a
-proof is already the cheaper complete method, or the only one. The
-compression-product matrix above is an example: enumerating its 2^17
-inputs would take about 50 minutes, against 50 seconds for a fresh proof,
-so its fallback without Lean remains the original 256-vector sweep, which
-is a sample and is not presented as complete.
+Floating point is where this matters more. At the smallest formats an
+adder has 2^12 pairs of operands, which take 0.8 to 2.1 seconds to simulate
+against the `FloatingPointValue` model, where a fresh proof against the
+specification takes 5 to 9. From 2^14 pairs the proof is the cheaper, and
+it is the only complete method well before 2^32. The two tests that an
+adder rounds the exact sum in every mode state each claim with both
+methods (`EnumeratedClaim`), and the single-path adder with each of six
+inner adders is likewise simulated on all 2^12 pairs, in 22 seconds, where
+the proof from the adder contract takes 74. With nothing recorded those
+three tests took 105 seconds in place of 156.
+
+A recorded proof is free on every later run, and enumeration is paid for
+each time. So an obligation that was enumerated, and comes again with the
+same theorems, is proved then: the second run with the same record made
+the deferred proofs, in 98 seconds, and from the third run the tests took
+8 seconds, as they did before. A run with nothing recorded, as in CI
+without a restored record, always takes the cheaper method. What
+enumeration took is recorded too, and is its cost afterwards.
+
+Because an enumerated obligation's theorem is otherwise never made where
+records are not kept, `ROHD_PREFER_PROOF=1` makes every theorem given. Run
+the Lean tests with it from time to time, or when a specification changes.
+
+Enumeration does not help where a proof covers what simulation only
+samples. The compression-product matrix above is an example: enumerating
+its 2^17 inputs would take about 50 minutes, against 50 seconds for a
+fresh proof, so its fallback without Lean remains the original 256-vector
+sweep, which is a sample and is not presented as complete.
 
 The [adder matrix](../tool/validation/adder_matrix.dart) reports the same
 choice for a matrix of cells without being part of the regression:

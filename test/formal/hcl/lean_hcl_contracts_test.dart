@@ -114,61 +114,116 @@ void main() {
       () async {
         FloatingPoint operand() =>
             FloatingPoint(exponentWidth: 2, mantissaWidth: 3);
-        final variants = _withEachAdder(
-          (adder) => FloatingPointAdderSinglePath(
-            operand(),
-            operand(),
-            adderGen: (a, b, {carryIn, name = 'adder'}) =>
-                adder(a, b, carryIn: carryIn),
-          ),
-        );
-        final checks = LeanChecks();
-        final physical = <String>{};
-        List<String>? shared;
-        for (final MapEntry(key: tag, value: build) in variants.entries) {
-          await Simulator.reset();
-          final module = build();
-          await module.build();
-          final hardware = LeanModel(
-            module,
-            synthesizer: LeanSynthesizer(library: 'RohdHcl', plainLocals: true),
-            name: 'SinglePathNested_$tag',
-          );
-          physical.add(hardware.topDefinition.contentHash);
-          final model = await hardware.abstracted(
-            [Adder.leanContract],
-            recursive: true,
-            name: 'SinglePathNested_E2M3',
-          );
-          expect(
-            model.opened.any((cut) => !module.subModules.contains(cut.module)),
-            isTrue,
-            reason: 'Nested adder in $tag',
-          );
-          final definitions = model.definitions.map((d) => d.source).toList();
-          if (shared == null) {
-            shared = definitions;
-            final t = model.topName;
-            checks.add(
-              model,
-              '''
+        FloatingPointAdderSinglePath around(
+                _AdderGenerator adder, FloatingPoint a, FloatingPoint b) =>
+            FloatingPointAdderSinglePath(
+              a,
+              b,
+              adderGen: (a, b, {carryIn, name = 'adder'}) =>
+                  adder(a, b, carryIn: carryIn),
+            );
+
+        // Every pair of operands with each adder, against the value model:
+        // 2^12 pairs, which cost far less to simulate than the proof below.
+        const pairs = 1 << 12;
+        final simulated = [
+          for (final adder in _adders.values)
+            () {
+              final a = operand();
+              final b = operand();
+              return (a: a, b: b, sum: around(adder, a, b).sum);
+            }()
+        ];
+        FloatingPointValuePopulator populator() =>
+            FloatingPointValue.populator(exponentWidth: 2, mantissaWidth: 3);
+        final expected = List<FloatingPointValue?>.filled(pairs, null);
+        void check(BigInt index) {
+          final pair = index.toInt() % pairs;
+          final dut = simulated[index.toInt() ~/ pairs];
+          final a = LogicValue.ofInt(pair & 63, 6);
+          final b = LogicValue.ofInt(pair >> 6, 6);
+          dut.a.put(a);
+          dut.b.put(b);
+          final want = expected[pair] ??= populator()
+              .add(populator().ofLogicValue(a), populator().ofLogicValue(b));
+          final sum = dut.sum.value;
+          if (want.isNaN
+              ? !populator().ofLogicValue(sum).isNaN
+              : sum != want.value) {
+            throw StateError('${_adders.keys.elementAt(index.toInt() ~/ pairs)}'
+                ': $a + $b gave $sum, expected ${want.value}.');
+          }
+        }
+
+        // The same of every pair at once, proved of the adder with whatever
+        // meets the contract inside it, and so once for the six.
+        Future<LeanChecks> proof() async {
+          final variants =
+              _withEachAdder((adder) => around(adder, operand(), operand()));
+          final checks = LeanChecks();
+          final physical = <String>{};
+          List<String>? shared;
+          for (final MapEntry(key: tag, value: build) in variants.entries) {
+            final module = build();
+            await module.build();
+            final hardware = LeanModel(
+              module,
+              synthesizer:
+                  LeanSynthesizer(library: 'RohdHcl', plainLocals: true),
+              name: 'SinglePathNested_$tag',
+            );
+            physical.add(hardware.topDefinition.contentHash);
+            final model = await hardware.abstracted(
+              [Adder.leanContract],
+              recursive: true,
+              name: 'SinglePathNested_E2M3',
+            );
+            expect(
+              model.opened
+                  .any((cut) => !module.subModules.contains(cut.module)),
+              isTrue,
+              reason: 'Nested adder in $tag',
+            );
+            final definitions = model.definitions.map((d) => d.source).toList();
+            if (shared == null) {
+              shared = definitions;
+              final t = model.topName;
+              checks.add(
+                model,
+                '''
 ${model.sampledGuards()}
 theorem ${t}_rounds (a b : BitVec 6) :
     FP.meets 2 3 ($t a b).sum (FP.add 2 3 2 3 7 .nearestEven a b) = true := by
   float_unfold
   ${model.bvDecideTactic()}
 ''',
-              suffix: 'Claim',
-              imports: const ['RohdHcl.Spec'],
-              opens: const ['RohdHcl.Spec'],
-            );
-          } else {
-            expect(definitions, shared, reason: 'Nested definitions for $tag');
+                suffix: 'Claim',
+                imports: const ['RohdHcl.Spec'],
+                opens: const ['RohdHcl.Spec'],
+              );
+            } else {
+              expect(definitions, shared,
+                  reason: 'Nested definitions for $tag');
+            }
+            checks.addContractChecks(model);
           }
-          checks.addContractChecks(model);
+          expect(physical.length, greaterThan(1));
+          return checks;
         }
-        expect(physical.length, greaterThan(1));
-        await checks.run();
+
+        await expectCompleteChecks([
+          CompleteObligation('LeanContracts_SinglePathNested_E2M3',
+              cases: BigInt.from(simulated.length * pairs),
+              check: check,
+              proof: proof)
+        ],
+            // Both are slower than most. The proof takes one to four
+            // minutes, and a first estimate of the cases is several times
+            // what they take.
+            budget: const Duration(minutes: 2),
+            // Enough for each of the six adders to be simulated at speed.
+            sampleCases: 512,
+            unmeasuredProof: const Duration(minutes: 2));
       },
     );
   });

@@ -36,6 +36,10 @@ const _rounding = {
   _Mode.roundTowardsNegativeInfinity: '.towardNegative',
 };
 
+/// What a proof against the specification takes at the smallest formats
+/// when it has not been made before, which decides whether to enumerate.
+const _freshProof = Duration(seconds: 10);
+
 /// The modes that round differently from one another.
 final _modes = _Mode.values.where((mode) => mode != _Mode.truncate).toList();
 
@@ -97,6 +101,41 @@ LeanClaim _sum(String adder, _Format f, _Mode mode,
         '      (FP.add ${f.e} ${f.m} ${to.e} ${to.m} ${_exactWidth(f, to)} '
         '${_rounding[specified ?? mode]} a b) = true',
   );
+}
+
+/// [_sum] with a check of the adder on one pair of operands against the
+/// [FloatingPointValue] model, which the simulation tests compare with: any
+/// NaN where it gives one, and otherwise exactly what it gives.
+EnumeratedClaim _sumCheck(String adder, _Format f, _Mode mode) {
+  final a = _fp(f);
+  final b = _fp(f);
+  final stated = _sum(adder, f, mode);
+  FloatingPointValuePopulator populator() =>
+      FloatingPointValue.populator(exponentWidth: f.e, mantissaWidth: f.m);
+  return EnumeratedClaim((
+    name: stated.name,
+    build: () => _adders[adder]!(a, b, roundingMode: mode),
+    statement: stated.statement,
+  ), inputs: [
+    a,
+    b
+  ], expectCorrect: (module) {
+    final expected = populator().add(
+        populator().ofLogicValue(a.value), populator().ofLogicValue(b.value),
+        roundingMode: mode);
+    final sum = (module as FloatingPointAdder).sum.value;
+    if (expected.isNaN
+        ? !populator().ofLogicValue(sum).isNaN
+        : sum != expected.value) {
+      throw StateError('${stated.name}: ${a.value} + ${b.value} gave '
+          '$sum, expected ${expected.value}.');
+    }
+  },
+      prefix: 'LeanFloat_',
+      unfold: 'float_unfold',
+      satSeconds: 120,
+      imports: const ['RohdHcl.Spec'],
+      opens: const ['Rohd.Spec', 'RohdHcl.Spec']);
 }
 
 /// The multiplier's product is the specified product for every pair of
@@ -302,12 +341,19 @@ void main() {
       ('DualPath', (e: 3, m: 2)),
     ]) {
       test('$adder rounds the exact sum in every mode', () async {
-        await _prove([
-          for (final mode in _Mode.values) _sum(adder, smallest, mode),
-          _sum(adder, (e: 3, m: 3), _Mode.truncate),
-          _sum(adder, (e: 3, m: 3), _Mode.roundNearestEven),
-          _sum(adder, (e: 4, m: 3), _Mode.roundNearestEven),
-        ], systemVerilog: true, satSeconds: 120);
+        // The smallest format has 2^12 pairs of operands, which cost less
+        // to simulate than to prove; the others are proved.
+        final sums = [
+          for (final mode in _Mode.values) _sumCheck(adder, smallest, mode),
+          _sumCheck(adder, (e: 3, m: 3), _Mode.truncate),
+          _sumCheck(adder, (e: 3, m: 3), _Mode.roundNearestEven),
+          _sumCheck(adder, (e: 4, m: 3), _Mode.roundNearestEven),
+        ];
+        await expectCompleteChecks([for (final sum in sums) sum.obligation],
+            unmeasuredProof: _freshProof);
+        for (final sum in sums) {
+          await sum.expectSystemVerilogAgrees();
+        }
       });
     }
 
