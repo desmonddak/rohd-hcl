@@ -101,6 +101,35 @@ ParallelPrefix<Sample> makeTree(
   BrentKung<Sample>(inputs, operation);
 ```
 
+### Checking a Network's Wiring
+
+`PrefixCertificate` records how the outputs of a network are made from its
+inputs, by following the connections of the network as built. Its `isPrefix`
+holds when every use of the operation joins a run of consecutive inputs to
+the run that follows it, and output `i` spans inputs `0` through `i`. Such a
+network gives each output its inputs combined in order for any associative
+operation and any payload, which is proved once for networks of every size
+and shape; see
+[formal verification](../formal_verification.md#one-theorem-for-every-size-of-a-generator).
+The check simulates nothing and takes milliseconds, so it suits a new
+topology and sizes too large to simulate.
+
+```dart
+// The network a generator builds on 100 inputs.
+final certificate = PrefixCertificate.of(BrentKung.new, 100);
+assert(certificate.isPrefix, certificate.failure);
+
+// The network inside a component, as it is built.
+final adder = ParallelPrefixAdder(a, b,
+    ppGen: PrefixCertificate.tracing(
+        KoggeStone.new, (built) => assert(built.isPrefix, built.failure)));
+```
+
+`failure` says which output is wrong and what it combines. A network whose
+operation returns a signal it was given, or whose wires are not plain
+connections of its inputs and of results of the operation, cannot be recorded
+and throws a `RohdHclException`.
+
 ### Adder Generator Migration
 
 `ParallelPrefixAdder.ppGen` now accepts

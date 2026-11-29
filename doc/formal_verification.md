@@ -362,6 +362,65 @@ consequences:
 Among HCL components, the two-cycle latency of `ReadyValidElasticPipeline`
 and the latency and reset of `ShiftRegister` are proved for all data widths.
 
+### One theorem for every size of a generator
+
+A generator that derives its structure from a parameter gives a different
+definition at each value, so a symbolic width does not cover it. What does is
+a property of the structure that is cheap to check on each instance, with one
+theorem that the property is enough. The instance is then covered by the
+check, not by a proof of its own, at any size.
+
+Prefix networks are done this way. `PrefixCertificate` records, from the
+network as built, which wires each use of the operation was given.
+`lean/RohdHcl/Spec/PrefixNetwork.lean` states the property and proves it
+sufficient:
+
+```lean
+/-- The first and last input of a wire, when every operation in it joins a
+run of consecutive inputs to the run that follows it. -/
+def PrefixTerm.span : PrefixTerm → Option (Nat × Nat)
+
+theorem prefix_of_certified {op : α → α → α}
+    (assoc : ∀ a b c, op (op a b) c = op a (op b c)) (x : Nat → α)
+    (outputs : List PrefixTerm) (certified : prefixCertified 0 outputs = true)
+    (i : Nat) (h : i < outputs.length) :
+    outputs[i].eval op x = PrefixTerm.ordered op x 0 i
+```
+
+The theorem holds for every associative operation, on values of any type, at
+every number of inputs and whatever the shape of the network, and rests on
+Lean's kernel alone. `prefixAdder_carry` and `prefixAdder_sum` take it to
+addition: over the carry groups of `a + b + carryIn`, output `i` of any
+certified network generates the carry out of position `i`, and the sum bits
+formed from those carries are those of the sum, at every width.
+
+What is checked, and what each part rests on:
+
+| Part | How | Covers |
+| --- | --- | --- |
+| A certified record computes ordered prefixes | proved once in Lean | every size, shape, associative operation and payload |
+| The record of an instance is certified | `PrefixCertificate.isPrefix` in Dart, in milliseconds | that instance; `Ripple`, `Sklansky`, `KoggeStone` and `BrentKung` at 1 to 66 inputs and around 128 and 256, and the networks inside the adder, scans, incrementer and decrementer |
+| The Dart check is Lean's `prefixCertified` | the same records checked by Lean's kernel | the four networks at 1, 2, 3, 5, 8 and 13 inputs, and at 64 inside an adder; three wrong networks refused by both |
+| The record is the hardware | `bv_decide`: the translated network equals its record evaluated with an operation that is not commutative | the four networks at 1, 2, 3, 5, 8 and 13 inputs |
+
+At other sizes the record is taken to be the hardware because it is read
+from the same connections that the translator reads. It does not depend on
+the operation or the payload: an adder's network over
+`GeneratePropagate` records has the record of the same network over single
+bits.
+
+A simulation cannot stand in for the certificate. A network that gives the
+operation its arguments the wrong way round, or combines an input twice,
+passes an OR scan on every input, since OR is commutative and combining a
+value with itself changes nothing; both are refused. For the same reason the
+hardware of a correct network *is* the record of one that repeats inputs when
+the operation is a carry group's, and that record is still refused: a
+certificate is for every associative operation, not for the one in hand.
+
+The certificate says nothing of what surrounds the network, such as how an
+adder forms its carry groups and sum bits; those are the same at every bit
+and are proved with the whole adder at the widths in the table below.
+
 ## ROHD-HCL arithmetic
 
 `test/formal/hcl/lean_hcl_arithmetic_test.dart` and
@@ -1127,10 +1186,13 @@ for what larger instances cost. Two limits are firm. Multiplier equivalence
 grows quickly: a radix-4 compression-tree multiplier is proved equal to the
 product at 8 bits in 19 seconds and not at 10 bits in 200. And every proof
 is of one instance: symbolic widths cover only operations that are the same
-at every width, so arithmetic built bit by bit (prefix trees, compressor
-trees, Booth encoders) is proved width by width. Proving a generator for
-all widths needs a hand-written model of it with induction lemmas
-(prefix-scan, compressor-tree, and Booth) connected to generated instances.
+at every width, so arithmetic built bit by bit (compressor trees, Booth
+encoders) is proved width by width. Prefix networks are covered at every
+size by [a check of each instance and one theorem](#one-theorem-for-every-size-of-a-generator);
+a compressor tree, whose compressors each keep the weighted sum of a column,
+could be covered the same way. Proving a generator itself for all widths
+needs a hand-written model of it with induction lemmas, connected to
+generated instances.
 An equivalence of two implementations is much cheaper than either against a
 specification, so a wide instance is best reached by proving one
 implementation at a small format and the others equal to it at a large one.

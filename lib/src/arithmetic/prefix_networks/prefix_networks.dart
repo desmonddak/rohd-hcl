@@ -2,3 +2,4 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 export 'parallel_prefix_operations.dart';
+export 'prefix_certificate.dart';
