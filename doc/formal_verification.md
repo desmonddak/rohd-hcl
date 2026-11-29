@@ -772,6 +772,39 @@ building the components and comparing the models with ROHD and Icarus. A
 regression gets faster only where the record is kept, as it is on a
 developer's machine and, through a cache of the record, in CI.
 
+#### Pilot: choosing a complete adder check
+
+Run the [adder matrix pilot](../tool/validation/adder_matrix.dart) with:
+
+```sh
+dart run tool/validation/adder_matrix.dart
+```
+
+The pilot uses the same concrete 4-, 13-, and 64-bit configurations as the
+arithmetic proofs. Each row asks for the full-width unsigned sum on every
+known-bit input, including both carry values when there is a carry port.
+It estimates enumeration from measured checks of a few inputs, using an
+unbounded count of the complete domain. It compares that estimate with
+the cost of preparing and looking up an exact current adder proof. A fresh
+proof without a measured cost is budgeted at the full per-case allowance.
+`--calibrate` runs both methods for the two small carry-in calibration
+cases and reports which was faster. Use an empty `ROHD_CACHE` to measure
+fresh proofs, then repeat against the same directory to measure reuse.
+
+The JSON Lines report gives the domain, method, reason, estimated cost,
+planning time, and actual outcome for each cell. The budget limits work
+on the selected check; preparing a model and starting Lean also cost
+time. If neither complete method is available or a chosen check runs out
+of time, the row is pending and the command exits with status 2. A
+counterexample fails the command; it does not select the other method.
+Without optional Lean, affordable exhaustive cases still run. With
+`ROHD_REQUIRE_LEAN=1`, missing Lean is a failure.
+
+This pilot does not change standard regression selection. In particular,
+enumeration cannot justify a theorem used by a parent, and the adder
+matrix says nothing about unknown bits, timing, other parameters, or
+agreement across backends. Those checks remain separate.
+
 ### A running Lean process and a record of checks
 
 Starting Lean and loading its imports takes 0.3 seconds for a file that

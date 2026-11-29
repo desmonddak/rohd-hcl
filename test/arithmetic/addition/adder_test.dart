@@ -48,10 +48,10 @@ void testAdderExhaustiveIter(int n, Adder mod) {
       '_G${mod.name}', () {
     for (var aa = 0; aa < (1 << n); aa++) {
       for (var bb = 0; bb < (1 << n); bb++) {
-        for (var cc = 0; cc < 2; cc++) {
+        for (var cc = 0; cc < (mod.hasCarryIn ? 2 : 1); cc++) {
           final av = LogicValue.of(BigInt.from(aa), width: n);
           final bv = LogicValue.of(BigInt.from(bb), width: n);
-          final cv = Random().nextLogicValue(width: 1);
+          final cv = LogicValue.ofInt(cc, 1);
 
           checkAdder(mod, av, bv, cv);
         }

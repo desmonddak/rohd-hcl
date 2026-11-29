@@ -22,6 +22,41 @@ typedef LeanClaim = ({
   String Function(String top) statement,
 });
 
+/// Builds an adder with the plain sum interface.
+typedef PlainAdderGenerator = Adder Function(Logic a, Logic b,
+    {Logic? carryIn});
+
+/// The adder architectures exercised by the arithmetic proofs and pilot.
+final plainAdderGenerators = <String, PlainAdderGenerator>{
+  'Native': NativeAdder.new,
+  'RippleCarry': RippleCarryAdder.new,
+  'PrefixRipple': (a, b, {carryIn}) =>
+      ParallelPrefixAdder(a, b, ppGen: Ripple.new, carryIn: carryIn),
+  'Sklansky': (a, b, {carryIn}) =>
+      ParallelPrefixAdder(a, b, ppGen: Sklansky.new, carryIn: carryIn),
+  'KoggeStone': (a, b, {carryIn}) =>
+      ParallelPrefixAdder(a, b, carryIn: carryIn),
+  'BrentKung': (a, b, {carryIn}) =>
+      ParallelPrefixAdder(a, b, ppGen: BrentKung.new, carryIn: carryIn),
+};
+
+/// One concrete cell of the plain adder conformance matrix.
+typedef PlainAdderCase = ({String architecture, int width, bool carryIn});
+
+/// The concrete adder geometries covered by the arithmetic test file.
+Iterable<PlainAdderCase> get plainAdderMatrix sync* {
+  for (final tag in plainAdderGenerators.keys) {
+    yield (architecture: tag, width: 4, carryIn: false);
+    yield (architecture: tag, width: 4, carryIn: true);
+  }
+  for (final tag in plainAdderGenerators.keys) {
+    yield (architecture: tag, width: 64, carryIn: true);
+  }
+  for (final tag in ['PrefixRipple', 'Sklansky', 'KoggeStone', 'BrentKung']) {
+    yield (architecture: tag, width: 13, carryIn: false);
+  }
+}
+
 /// Runs [prove] or, only if optional Lean is absent, [simulate].
 ///
 /// The proof must cover the configuration and checks being replaced.

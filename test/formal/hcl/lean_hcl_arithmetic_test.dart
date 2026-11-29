@@ -45,35 +45,20 @@ const _specifications = [
   'isCeilDivide',
 ];
 
-typedef _AdderGenerator = Adder Function(Logic a, Logic b, {Logic? carryIn});
-
-/// Every adder architecture, by a name for its models.
-final _adders = <String, _AdderGenerator>{
-  'Native': NativeAdder.new,
-  'RippleCarry': RippleCarryAdder.new,
-  'PrefixRipple': (a, b, {carryIn}) =>
-      ParallelPrefixAdder(a, b, ppGen: Ripple.new, carryIn: carryIn),
-  'Sklansky': (a, b, {carryIn}) =>
-      ParallelPrefixAdder(a, b, ppGen: Sklansky.new, carryIn: carryIn),
-  // The default prefix tree.
-  'KoggeStone': (a, b, {carryIn}) =>
-      ParallelPrefixAdder(a, b, carryIn: carryIn),
-  'BrentKung': (a, b, {carryIn}) =>
-      ParallelPrefixAdder(a, b, ppGen: BrentKung.new, carryIn: carryIn),
-};
-
 /// The sum of an adder is the full-width sum of its operands and carry in.
-_Claim _adder(String tag, _AdderGenerator generator, int width,
-        {required bool carryIn}) =>
-    (
-      name: '${tag}_W$width${carryIn ? '_Cin' : ''}',
-      build: () => generator(_in('a', width), _in('b', width),
-          carryIn: carryIn ? _in('c', 1) : null),
-      statement: (t) => carryIn
-          ? '(a b : BitVec $width) (c : BitVec 1) :\n'
-              '    ($t a b c).sum = addWideCarry a b c'
-          : '(a b : BitVec $width) :\n    ($t a b).sum = addWide a b',
-    );
+_Claim _adder(PlainAdderCase cell) {
+  final (architecture: tag, :width, :carryIn) = cell;
+  final generator = plainAdderGenerators[tag]!;
+  return (
+    name: '${tag}_W$width${carryIn ? '_Cin' : ''}',
+    build: () => generator(_in('a', width), _in('b', width),
+        carryIn: carryIn ? _in('c', 1) : null),
+    statement: (t) => carryIn
+        ? '(a b : BitVec $width) (c : BitVec 1) :\n'
+            '    ($t a b c).sum = addWideCarry a b c'
+        : '(a b : BitVec $width) :\n    ($t a b).sum = addWide a b',
+  );
+}
 
 /// A compound adder produces the sum and the sum plus one.
 _Claim _compound(
@@ -123,29 +108,23 @@ void main() {
     test('every architecture adds at width 4', () async {
       // The width that the simulation tests exhaust.
       await _prove([
-        for (final MapEntry(key: tag, value: generator) in _adders.entries)
-          for (final carryIn in [false, true])
-            _adder(tag, generator, 4, carryIn: carryIn),
+        for (final cell in plainAdderMatrix)
+          if (cell.width == 4) _adder(cell),
       ], systemVerilog: true);
     });
 
     test('every architecture adds at width 64', () async {
       // 2^129 operand combinations each; simulation samples 30.
       await _prove([
-        for (final MapEntry(key: tag, value: generator) in _adders.entries)
-          _adder(tag, generator, 64, carryIn: true),
+        for (final cell in plainAdderMatrix)
+          if (cell.width == 64) _adder(cell),
       ]);
     });
 
     test('prefix trees add at a width that makes them irregular', () async {
       await _prove([
-        for (final tag in [
-          'PrefixRipple',
-          'Sklansky',
-          'KoggeStone',
-          'BrentKung'
-        ])
-          _adder(tag, _adders[tag]!, 13, carryIn: false),
+        for (final cell in plainAdderMatrix)
+          if (cell.width == 13) _adder(cell),
       ]);
     });
   });
