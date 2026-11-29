@@ -100,10 +100,10 @@ dart run tool/validation/affected_tests.dart
 ```
 
 A test file that has passed is not run again until something it depends on
-changes: the code it can run, in ROHD-HCL and in a ROHD beside it, what the
-other libraries it imports declare, the files it names, the tools, and the
-settings in the environment. Comments and layout are not code. Paths after
-the options limit the run to those files or directories, `--list` only
+changes: the code it can run, in ROHD-HCL and in a ROHD used from a path,
+what the other libraries it imports declare, the files it names, the tools,
+and the settings in the environment. Comments and layout are not code. Paths
+after the options limit the run to those files or directories, `--list` only
 names what would run, `--why FILE` writes what a test file depends on, to
 compare before and after a change, and what follows `--` goes to
 `dart test`. Use `dart test` itself to run a test regardless. The file is a
