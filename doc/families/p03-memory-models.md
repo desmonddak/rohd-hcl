@@ -25,6 +25,14 @@ family. To keep that boundary:
 - Model-backed FIFO storage, its behavioral exports and images, its benchmark
   cases, and the benchmark report are delivered with the other memory backings.
   Ready/valid and credit FIFO wrappers remain with P04 and P05.
+- The P02 review patterns apply: synchronous memories and their adapters keep
+  a declared word schema with widths derived from ports, payloads sharing
+  storage or selection are checked pairwise at construction, definition names
+  use `schemaQualifiedDefinitionName`, and `MemoryPortArbiter`,
+  `MemoryIndexAllocator`, and `FreeIndexQueue` wrap protocol-neutral cores.
+  Their configurators are registered with an action-core or ready/valid
+  `ConfiguratorBoundary`, and native SystemC harness tests are gated by
+  `canRunSystemC` so the Native Backends job selects them.
 
 Use this family when a design extends the P00 memory foundation with a new
 addressed-storage policy, memory access composition, specialized backing, or
