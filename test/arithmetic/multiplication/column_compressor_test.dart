@@ -171,44 +171,6 @@ class _Compression42Configurations extends Module {
   }
 }
 
-class _ConfiguredCompressionProducts extends Module {
-  final Map<Module, CompressionTreeDelayConfig> configured = {};
-
-  _ConfiguredCompressionProducts(CompressionTreeDelayConfig delays) {
-    final a = addInput('a', Logic(width: 4), width: 4);
-    final b = addInput('b', Logic(width: 4), width: 4);
-    final c = addInput('c', Logic(width: 9), width: 9);
-    for (final use42 in [false, true]) {
-      for (final (kind, config) in [
-        ('default', null),
-        ('custom', delays),
-        (
-          'custom_b',
-          CompressionTreeDelayConfig(
-            compressor3: CompressorDelayTable(sum: [5, 2, 1], carry: [1, 3, 4]),
-          )
-        ),
-      ]) {
-        final label = '${kind}_${use42 ? "c42" : "c32"}';
-        final multiplier = CompressionTreeMultiplier(a, b,
-            radix: 2, use42Compressors: use42, delayConfig: config);
-        final mac = CompressionTreeMultiplyAccumulate(a, b, c,
-            radix: 2, use42Compressors: use42, delayConfig: config);
-        final dot = CompressionTreeDotProduct([a, b], [b, a],
-            productRadix: 2, use42Compressors: use42, delayConfig: config);
-        if (config != null) {
-          for (final module in [multiplier, mac, dot]) {
-            configured[module] = config;
-          }
-        }
-        addOutput('${label}_product', width: 8) <= multiplier.product;
-        addOutput('${label}_mac', width: 9) <= mac.accumulate;
-        addOutput('${label}_dot', width: dot.product.width) <= dot.product;
-      }
-    }
-  }
-}
-
 void main() {
   tearDown(() async {
     await Simulator.reset();
@@ -364,46 +326,6 @@ void main() {
         .singleWhere((term) => term.type == CompressTermType.sum);
     expect(sum.inputs.last.delay, 101);
     expect(sum.delay, 151);
-  });
-
-  test('custom and default delay trees coexist and preserve arithmetic in RTL',
-      () async {
-    final config = CompressionTreeDelayConfig(
-      compressor3: CompressorDelayTable(sum: [1, 4, 2], carry: [3, 1, 5]),
-    );
-    final dut = _ConfiguredCompressionProducts(config);
-    await dut.build();
-    for (final entry in dut.configured.entries) {
-      expect(
-          entry.key.subModules.whereType<ColumnCompressor>().single.delayConfig,
-          same(entry.value));
-    }
-    final vectors = <Vector>[];
-    for (var a = 0; a < 16; a++) {
-      for (var b = 0; b < 16; b++) {
-        final c = (a * 17 + b * 3) & 511;
-        vectors.add(Vector({
-          'a': a,
-          'b': b,
-          'c': c
-        }, {
-          for (final label in [
-            'default_c32',
-            'custom_c32',
-            'custom_b_c32',
-            'default_c42',
-            'custom_c42',
-            'custom_b_c42',
-          ]) ...{
-            '${label}_product': a * b,
-            '${label}_mac': (a * b + c) & 511,
-            '${label}_dot': 2 * a * b,
-          }
-        }));
-      }
-    }
-    await SimCompare.checkFunctionalVector(dut, vectors);
-    SimCompare.checkIverilogVector(dut, vectors);
   });
 
   for (final use42 in [false, true]) {

@@ -488,6 +488,21 @@ The links unfold the affected wrappers' wiring, not the contracted
 leaves. A separate leaf check still rejects an incorrect replacement
 even when the parent theorem is already cached.
 
+The [compression-product matrix](../test/formal/hcl/lean_hcl_compression_products_test.dart)
+shares the same law across 18 final-adder sites: a multiplier, MAC,
+and two-product dot product for three delay tables, each with and without
+4:2 compressors. Only three native-adder definitions (9, 10, and 12 bits)
+need child proofs. The parent proof and its link check all 18 outputs for every
+pair of unsigned 4-bit operands and every 9-bit MAC addend. The MAC and
+dot results are compared at their output widths.
+
+A current passing proof replaces the full Dart sweep with 25 boundary
+vectors. Without optional Lean, the same test runs all 256 original Dart
+vectors. The Icarus check retains all 256 vectors, and the test still checks
+that each compressor receives the selected delay table. Neither a proof
+failure nor missing required Lean can select the simulation alternative.
+The signed and clocked tests are separate from this matrix.
+
 The search stops at a matching contract or at an unmatched stateful
 child. The top may have state, and direct stateful reference contracts
 work as before. Use `plainLocals: true` when implementation-dependent

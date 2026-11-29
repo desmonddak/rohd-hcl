@@ -8,6 +8,8 @@
 // 2026 November 25
 // Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
 
+import 'dart:io';
+
 import 'package:rohd/lean.dart';
 import 'package:rohd/rohd.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
@@ -19,6 +21,19 @@ typedef LeanClaim = ({
   Module Function() build,
   String Function(String top) statement,
 });
+
+/// Runs [prove] or, only if optional Lean is absent, [simulate].
+///
+/// The proof must cover the configuration and checks being replaced.
+/// Use [LeanChecks] in [prove] so a failed proof or missing required Lean
+/// fails instead of falling back.
+Future<void> runProofOrSimulation({
+  required Future<void> Function() prove,
+  required Future<void> Function() simulate,
+}) =>
+    findLake() == null && Platform.environment['ROHD_REQUIRE_LEAN'] != '1'
+        ? simulate()
+        : prove();
 
 /// A ready/valid stage that holds one beat, written as plainly as it can
 /// be, with the ports of another: what a [ReadyValidRegister] behaves as.
