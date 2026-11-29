@@ -17,6 +17,10 @@ on:
     branches:
       - main
   workflow_dispatch:
+  # Once a week every Lean check is made again, whatever is recorded as
+  # passed in test/formal/lean_proved.txt.
+  schedule:
+    - cron: '0 7 * * 1'
 
 permissions:
   contents: read
@@ -40,6 +44,7 @@ jobs:
     env:
       NATIVE_TEST_PATTERN: ${{ matrix.test_pattern }}
       ROHD_REQUIRE_LEAN: ${{ matrix.require_lean || '0' }}
+      ROHD_IGNORE_CACHE: ${{ github.event_name == 'schedule' && '1' || '0' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5

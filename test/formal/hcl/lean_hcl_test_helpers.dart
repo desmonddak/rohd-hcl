@@ -286,18 +286,31 @@ class EnumeratedClaim {
   }
 }
 
-/// Runs [prove] or, only if optional Lean is absent, [simulate].
+/// Runs [prove] or, only if it cannot be, [simulate].
 ///
 /// The proof must cover the configuration and checks being replaced.
 /// Use [LeanChecks] in [prove] so a failed proof or missing required Lean
-/// fails instead of falling back.
+/// fails instead of falling back. Where Lean is not installed, [prove]
+/// still stands if every check it makes is recorded as passed, as it is
+/// in the package's record until the hardware or the claim changes;
+/// otherwise [simulate] runs.
 Future<void> runProofOrSimulation({
   required Future<void> Function() prove,
   required Future<void> Function() simulate,
-}) =>
-    findLake() == null && Platform.environment['ROHD_REQUIRE_LEAN'] != '1'
-        ? simulate()
-        : prove();
+}) async {
+  if (findLake() != null || Platform.environment['ROHD_REQUIRE_LEAN'] == '1') {
+    await prove();
+    return;
+  }
+  leanUnavailableThrows = true;
+  try {
+    await prove();
+  } on LeanUnavailableException {
+    await simulate();
+  } finally {
+    leanUnavailableThrows = false;
+  }
+}
 
 /// A ready/valid stage that holds one beat, written as plainly as it can
 /// be, with the ports of another: what a [ReadyValidRegister] behaves as.

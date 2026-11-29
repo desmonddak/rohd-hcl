@@ -928,6 +928,38 @@ has changed starts no Lean process at all. A check that a test expects Lean to r
 is recorded, with what Lean said, once the test has seen the rejection it
 expected.
 
+That record starts empty in a new checkout and in CI, where every check
+would be made again. A proof holds wherever it is checked, so the package
+also keeps a record with its sources: `test/formal/lean_proved.txt` lists
+the SHA-256 of the text of each check that the tests make and Lean has
+passed. A check listed there is taken to have passed where the user has no
+record of it. The text is the complete file described above, so a change
+to the hardware, the claim, the toolchain or a specification it imports
+makes a different check, which is not listed and is made.
+
+Lean is needed only to make a check. Where it is not installed, a test
+whose checks are all listed runs and passes, and `runProofOrSimulation`
+takes the proof's side; only a test with a check that has changed is
+skipped or falls back to its full simulation. With nothing recorded for
+the user, the formal tests then make one check, the claim that Lean is
+expected to reject, and take 208 seconds of test time where making every
+check takes about 1,100. Without Lean, 69 of the 70 run, where 60 were
+skipped.
+
+```sh
+dart run tool/validation/record_proofs.dart
+```
+
+runs the tests that make checks, making every theorem, and writes the
+record. Run it after changing hardware that is proved, a claim, a
+specification or the version of ROHD, and commit what it writes; with
+paths it adds the checks of those test files, and `--check` only says
+whether the record is current. A record that is behind costs time and
+nothing else, since what is not listed is made. A hash in the record
+stands for a proof until the checks are all made again:
+`ROHD_IGNORE_CACHE=1` disregards both records, and the Lean job in CI
+runs that way once a week.
+
 Because each record stands alone it can be confirmed without trusting the
 running process or the record:
 

@@ -127,7 +127,14 @@ the translator, the Lean `Rohd` library, the running Lean process and the
 record of checks, and ROHD-HCL adds its specifications in `lean/RohdHcl` and
 its component proofs in `test/formal/hcl`. Checks that have passed are
 recorded in the same way, under `~/.cache/rohd/lean`, and not repeated until
-they change; delete that directory to make them all again. Install `elan` with `tool/gh_actions/install_lean.sh`. ROHD decides
+they change; delete that directory to make them all again. The checks that
+have passed are also listed, by the SHA-256 of their text, in
+`test/formal/lean_proved.txt`, so that a new checkout makes only those
+that have changed and a machine without Lean still runs the tests whose
+checks are all listed. After changing hardware that is proved, a claim or
+a Lean specification, run `dart run tool/validation/record_proofs.dart`
+and commit the file; `ROHD_IGNORE_CACHE=1` makes every check whatever is
+recorded. Install `elan` with `tool/gh_actions/install_lean.sh`. ROHD decides
 the version of Lean: the first Lean check writes `lean/lean-toolchain` and
 the Lake project for ROHD's library under `.dart_tool/rohd_lean`, so run a
 Lean test before opening `lean/` in an editor. See
