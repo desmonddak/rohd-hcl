@@ -15,6 +15,8 @@ import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
+import 'ring_queue_proof_fixture.dart';
+
 class _NamedPacket extends LogicStructure {
   final String suffix;
 
@@ -84,8 +86,86 @@ class _QueueHarness extends Module {
   }
 }
 
+List<Vector> _ringBoundaryTrace(ReadyValidQueue<Logic> queue) {
+  final bypass = queue.policy == ReadyValidQueuePolicy.fallThrough;
+  Map<String, int> status(int used) => {
+        'occupancy': used,
+        'empty': used == 0 ? 1 : 0,
+        'full': used == queue.depth ? 1 : 0,
+        'almostFull': used >= queue.almostFullThreshold ? 1 : 0,
+        'almostEmpty': used <= queue.almostEmptyThreshold ? 1 : 0,
+      };
+  final vectors = [
+    Vector({
+      'clk': 0,
+      'reset': 1,
+      'flush': 0,
+      'upstream_valid': 0,
+      'upstream_d': 0,
+      'downstream_ready': 0,
+    }, {}),
+    Vector({'clk': 1}, status(0)),
+  ];
+
+  void cycle({
+    required int before,
+    required int after,
+    int? offer,
+    int? head,
+    bool ready = false,
+    bool flush = false,
+  }) {
+    final visible = before != 0 ? head! : (bypass ? offer : null);
+    vectors
+      ..add(Vector({
+        'clk': 0,
+        'reset': 0,
+        'flush': flush ? 1 : 0,
+        'upstream_valid': offer == null ? 0 : 1,
+        'upstream_d': offer ?? 0,
+        'downstream_ready': ready ? 1 : 0,
+      }, {
+        ...status(before),
+        'upstream_ready':
+            before < queue.depth || (visible != null && ready) ? 1 : 0,
+        'downstream_valid': visible == null ? 0 : 1,
+        if (visible != null) 'downstream_d': visible,
+      }))
+      ..add(Vector({'clk': 1}, status(after)));
+  }
+
+  cycle(offer: 0xa5, ready: true, before: 0, after: bypass ? 0 : 1);
+  cycle(ready: true, before: bypass ? 0 : 1, after: 0, head: 0xa5);
+
+  cycle(offer: 0, before: 0, after: 1);
+  cycle(offer: 0xff, before: 1, after: 2, head: 0);
+  cycle(offer: 0x80, before: 2, after: 3, head: 0);
+  cycle(offer: 0x55, before: 3, after: 3, head: 0);
+  cycle(offer: 0xaa, ready: true, before: 3, after: 3, head: 0);
+  cycle(ready: true, before: 3, after: 2, head: 0xff);
+  cycle(ready: true, before: 2, after: 1, head: 0x80);
+  cycle(ready: true, before: 1, after: 0, head: 0xaa);
+
+  cycle(offer: 0x7e, before: 0, after: 1);
+  cycle(flush: true, before: 1, after: 0, head: 0x7e);
+  cycle(offer: 0x81, before: 0, after: 1);
+  cycle(ready: true, before: 1, after: 0, head: 0x81);
+  return vectors;
+}
+
 void main() {
   tearDown(Simulator.reset);
+
+  for (final policy in ringQueueProofPolicies) {
+    test('$policy proof-backed depth-three ring matches both simulators',
+        () async {
+      final queue = ringQueueProofFixture(policy);
+      await queue.build();
+      final vectors = _ringBoundaryTrace(queue);
+      await SimCompare.checkFunctionalVector(queue, vectors);
+      SimCompare.checkIverilogVector(queue, vectors);
+    });
+  }
 
   for (final storage in [null, ...ReadyValidQueueStorage.values]) {
     test('$storage fall-through preserves parent-renamed packets under stall',

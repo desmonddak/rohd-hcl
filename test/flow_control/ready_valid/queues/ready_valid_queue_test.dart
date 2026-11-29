@@ -15,6 +15,8 @@ import 'package:rohd/rohd.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
+import 'ring_queue_proof_fixture.dart';
+
 class _Packet extends LogicStructure {
   Logic get payload => elements.single;
 
@@ -66,16 +68,26 @@ void main() {
     }
   });
 
+  const payloadWidth = 8;
   for (final storage in ReadyValidQueueStorage.values) {
     for (final policy in ReadyValidQueuePolicy.values) {
       for (final depth in [1, 3]) {
+        // The FIFO contract covers arbitrary known-bit traces of this
+        // fixture. Its directed Dart and RTL traces run in the Icarus file.
+        if (storage == ReadyValidQueueStorage.ring &&
+            depth == ringQueueProofDepth &&
+            payloadWidth == ringQueueProofWidth &&
+            ringQueueProofPolicies.contains(policy)) {
+          continue;
+        }
         test('$storage $policy depth $depth preserves transfers', () async {
           final clk = SimpleClockGenerator(10).clk;
           final reset = Logic();
           final flush = Logic();
-          final upstream = ReadyValidInterface(Logic(name: 'input', width: 8));
+          final upstream =
+              ReadyValidInterface(Logic(name: 'input', width: payloadWidth));
           final downstream =
-              ReadyValidInterface(Logic(name: 'output', width: 8));
+              ReadyValidInterface(Logic(name: 'output', width: payloadWidth));
           final queue = ReadyValidQueue<Logic>(
             clk: clk,
             reset: reset,
@@ -103,7 +115,7 @@ void main() {
           final random = Random(923);
           try {
             for (var cycle = 0; cycle < 300; cycle++) {
-              final value = random.nextInt(256);
+              final value = random.nextInt(1 << payloadWidth);
               upstream.valid.inject(random.nextBool() ? 1 : 0);
               upstream.data.inject(value);
               downstream.ready.inject(random.nextBool() ? 1 : 0);

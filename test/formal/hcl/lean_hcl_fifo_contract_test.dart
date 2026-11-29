@@ -19,6 +19,7 @@ import 'package:rohd/rohd.dart';
 import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
+import '../../flow_control/ready_valid/queues/ring_queue_proof_fixture.dart';
 import 'lean_hcl_test_helpers.dart';
 
 const _width = 4;
@@ -150,11 +151,9 @@ String _fromFifoContract(LeanModel model, Fifo<Logic> fifo) {
   final followingOut = "($top.out $stalled $nextQualifiers d' v' r')";
   final portsOfInput = controls.map((p) => 'i.$p').join(' ');
   final clearInput = ring ? 'i.reset ||| i.flush' : 'i.reset';
-  final edgeArgs =
-      '$portsOfInput i.upstream_valid i.downstream_ready '
+  final edgeArgs = '$portsOfInput i.upstream_valid i.downstream_ready '
       'i.upstream_d';
-  final edgePorts =
-      '$portsOfInput i.upstream_d i.upstream_valid '
+  final edgePorts = '$portsOfInput i.upstream_d i.upstream_valid '
       'i.downstream_ready';
   final status = queue == null
       ? ''
@@ -433,15 +432,16 @@ theorem sameDeliveredStream (l : $l.State) (r : $r.State)
 /// A reset-to-transfer trace distinguishing immediate and registered delivery.
 String _emptyLatencyWitness(LeanModel model, {required bool bypass}) {
   final top = model.topName;
+  final width = model.top.input('upstream_d').width;
   return '''
 def $top.offerBeat : $top.In :=
   { clk := 1, reset := 0, flush := 0, upstream_d := 9, upstream_valid := 1, downstream_ready := 1 }
 def $top.start := $top.stepIn $top.init { $top.offerBeat with reset := 1 }
 def $top.first := $top.stream.trace $top.start [$top.offerBeat]
-#guard $top.first.accepted == [9#$_width]
-#guard $top.first.delivered == ${bypass ? '[9#$_width]' : '[]'}
+#guard $top.first.accepted == [9#$width]
+#guard $top.first.delivered == ${bypass ? '[9#$width]' : '[]'}
 #guard ($top.stream.trace $top.start
-  [$top.offerBeat, { $top.offerBeat with upstream_valid := 0 }]).delivered == [9#$_width]
+  [$top.offerBeat, { $top.offerBeat with upstream_valid := 0 }]).delivered == [9#$width]
 ''';
 }
 
@@ -477,6 +477,39 @@ ReadyValidQueue<Logic> _ring(int depth, ReadyValidQueuePolicy policy) =>
         almostFullThreshold: depth - 1,
         almostEmptyThreshold: 1);
 
+Future<void> _proveRingPair(
+  ReadyValidQueue<Logic> Function(ReadyValidQueuePolicy) build, {
+  String suffix = '',
+}) async {
+  final registered = await _model(
+    build(ReadyValidQueuePolicy.registered),
+    'RingReg3$suffix',
+  );
+  final fallThrough = await _model(
+    build(ReadyValidQueuePolicy.fallThrough),
+    'RingFall3$suffix',
+  );
+  final regCore = registered.top.subModules.whereType<Fifo<Logic>>().single;
+  final fallCore = fallThrough.top.subModules.whereType<Fifo<Logic>>().single;
+  await (LeanChecks()
+        ..add(
+          registered,
+          '''
+${_fifoCertificate(registered, regCore)}
+${_fifoCertificate(fallThrough, fallCore)}
+${_fromFifoContract(registered, regCore)}
+${_fromFifoContract(fallThrough, fallCore)}
+${_compareStreams(registered, fallThrough)}
+${_emptyLatencyWitness(registered, bypass: false)}
+${_emptyLatencyWitness(fallThrough, bypass: true)}
+''',
+          others: [fallThrough],
+          imports: _imports,
+          opens: _opens,
+        ))
+      .run();
+}
+
 void main() {
   tearDownAll(closeLeanSession);
   tearDown(Simulator.reset);
@@ -490,18 +523,19 @@ void main() {
       conservative.definitionNameOf(first),
       replacing.definitionNameOf(second),
     );
-    await (LeanChecks()..add(
-          conservative,
-          '''
+    await (LeanChecks()
+          ..add(
+            conservative,
+            '''
 ${_fifoCertificate(conservative, first)}
 ${_fromFifoContract(conservative, first)}
 ${_fromFifoContract(replacing, second)}
 ${_compareStreams(conservative, replacing)}
 ''',
-          others: [replacing],
-          imports: _imports,
-          opens: _opens,
-        ))
+            others: [replacing],
+            imports: _imports,
+            opens: _opens,
+          ))
         .run();
   });
 
@@ -511,49 +545,29 @@ ${_compareStreams(conservative, replacing)}
       'RingReg1',
     );
     final fifo = model.top.subModules.whereType<Fifo<Logic>>().single;
-    await (LeanChecks()..add(
-          model,
-          '''
+    await (LeanChecks()
+          ..add(
+            model,
+            '''
 ${_fifoCertificate(model, fifo)}
 ${_fromFifoContract(model, fifo)}
 ''',
-          imports: _imports,
-          opens: _opens,
-        ))
+            imports: _imports,
+            opens: _opens,
+          ))
         .run();
   });
 
   test(
     'registered and fall-through rings deliver the same stream after drain',
-    () async {
-      final registered = await _model(
-        _ring(3, ReadyValidQueuePolicy.registered),
-        'RingReg3',
-      );
-      final fallThrough = await _model(
-        _ring(3, ReadyValidQueuePolicy.fallThrough),
-        'RingFall3',
-      );
-      final regCore = registered.top.subModules.whereType<Fifo<Logic>>().single;
-      final fallCore = fallThrough.top.subModules
-          .whereType<Fifo<Logic>>()
-          .single;
-      await (LeanChecks()..add(
-            registered,
-            '''
-${_fifoCertificate(registered, regCore)}
-${_fifoCertificate(fallThrough, fallCore)}
-${_fromFifoContract(registered, regCore)}
-${_fromFifoContract(fallThrough, fallCore)}
-${_compareStreams(registered, fallThrough)}
-${_emptyLatencyWitness(registered, bypass: false)}
-${_emptyLatencyWitness(fallThrough, bypass: true)}
-''',
-            others: [fallThrough],
-            imports: _imports,
-            opens: _opens,
-          ))
-          .run();
-    },
+    () => _proveRingPair((policy) => _ring(3, policy)),
+  );
+
+  test(
+    'the eight-bit ring simulator fixtures satisfy the FIFO contract',
+    () => _proveRingPair(
+      ringQueueProofFixture,
+      suffix: '_W$ringQueueProofWidth',
+    ),
   );
 }

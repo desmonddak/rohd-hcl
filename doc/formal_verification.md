@@ -578,12 +578,23 @@ and almost-empty flags describe retained items. The invariant is
 proved to hold over any number of steps after reset or flush, not
 just a bounded trace.
 
-The checked geometries use 4-bit beats: legacy depth 3 with both
-replacement settings, registered ring at depths 1 and 3, and
-fall-through ring at depth 3. The logical laws are independent of
-physical storage; the generated implementations are certified at
-these concrete geometries. This is a theorem-based proof in Lean,
-not automatic substitution of a reference through `LeanModel.abstracted`.
+The 4-bit checks cover legacy depth 3 with both replacement settings,
+registered rings at depths 1 and 3, and a fall-through ring at depth 3.
+Both depth-three ring policies are also proved at 8 bits, with
+almost-full at two entries, almost-empty at one, and synchronous flush.
+The logical laws are independent of physical storage; the generated
+implementations are certified at these concrete geometries. This is a
+theorem-based proof in Lean, not automatic substitution of a reference
+through `LeanModel.abstracted`.
+
+The 8-bit proofs and the [Dart and Icarus traces](../test/flow_control/ready_valid/queues/ready_valid_queue_icarus_test.dart)
+use the same queue fixture. The theorem covers known-bit sequences after
+clear, so the two 300-cycle random checks at that geometry are replaced
+by short traces through reset, the two empty-queue latencies, stall,
+full replacement, wrap, drain, and flush. Those traces still check the
+sampling edges and the generated RTL. Other depths, register-backed
+queues, typed payloads, and behavior on unknown inputs are not covered
+by this substitution.
 
 #### Comparing queue streams without fixing latency
 
