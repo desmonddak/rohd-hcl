@@ -783,7 +783,7 @@ for all of them. `expectCompleteChecks` then decides for each obligation:
 | Situation | What runs |
 | --- | --- |
 | Lean is not installed | Enumeration, if it fits the budget. Otherwise the obligation is reported as not checked and the test is skipped. |
-| `ROHD_REQUIRE_LEAN=1` | The proof, made or reused. Missing Lean is a failure. |
+| `ROHD_REQUIRE_LEAN=1` | The same choice as when it is optional. Missing Lean is a failure, so nothing is left unchecked. |
 | The proof is recorded as made | Nothing more: the record is the check. |
 | The proof is not recorded | Whichever is expected to cost less. |
 | The obligation is a premise of another proof | The proof. |
@@ -806,8 +806,9 @@ whichever is chosen.
 The plain adders are checked this way (`PlainAdderCheck` in
 `test/formal/hcl/lean_hcl_test_helpers.dart`). At 4 bits an adder has at
 most 512 inputs, which take 10 to 110 milliseconds to enumerate against
-0.3 to 1.4 seconds for a fresh proof, so they are enumerated unless Lean is
-required or the proof is already recorded and quicker to look up. At 13
+0.3 to 1.4 seconds for a fresh proof, so they are enumerated unless the
+proof is already recorded and quicker to look up. Enumerating every input
+is a proof of the instance, and needs no theorem beside it. At 13
 and 64 bits enumeration would take hours or longer and the
 proof is the only complete method; without Lean those cells are reported
 as not checked. After a change that sets the adder proofs aside, the 4-bit
