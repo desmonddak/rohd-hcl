@@ -112,10 +112,11 @@ copy of ROHD's, kept the same by a test.
 A test file is run after every change if its code can find a file it does
 not name: by asking for the current directory, the directory above another
 or where the program is, or by running a program other than a simulator or
-a compiler (`--free` lists these files and the reason for each). So name
-the files a test reads, as text in the test, and keep what a test writes
-under `tmp_test` or in a temporary directory; what git ignores is taken to
-be left by a run, and is in no key.
+a compiler (`--free` lists these files and the reason for each). Name
+fixture paths as standalone string literals, even when passing them in
+options such as `--yaml=$fixture`. Keep what a test writes under `tmp_test`
+or in a temporary directory; what git ignores is taken to be left by a
+run, and is in no key.
 
 Lean 4 checks of generated models are likewise optional locally: tests using
 `LeanChecks` or `expectLeanProofs` skip when `lake` is not found on `PATH`, in

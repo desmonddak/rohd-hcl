@@ -21,6 +21,7 @@ import '../../tool/csr_model_benchmark.dart' as benchmark;
 void main() {
   tearDown(Simulator.reset);
 
+  const fixture = 'test/tool/fixtures/csr_model_benchmark.yaml';
   for (final software in [false, true]) {
     test('YAML benchmark runs with ${software ? 'software' : 'RTL'} CSR',
         () async {
@@ -30,7 +31,7 @@ void main() {
       final printed = <String>[];
       await runZoned(
           () => benchmark.main([
-                '--yaml=test/tool/fixtures/csr_model_benchmark.yaml',
+                '--yaml=$fixture',
                 if (software) '--software',
               ]),
           zoneSpecification: ZoneSpecification(
