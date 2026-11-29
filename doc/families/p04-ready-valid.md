@@ -20,17 +20,10 @@ extensions and Ready/Valid shells around protocol-neutral cores.
 
 ## Model-backed FIFO composition
 
-The imported memory-model work adds optional payload backing to the existing
-`Fifo`, `AsyncFifo`, and `FifoCoreFunctor` rather than separate transport
-implementations. Default construction remains RTL. Explicit model selection
-reuses P03 memory support while retaining FIFO action, pointer, and
-synchronizer behavior. Supported configurations expose execution snapshots and
-behavioral Verilog/SystemC replay; consult the
-[FIFO guide](../components/fifo.md#software-backed-storage) and
-[async FIFO guide](../components/async_fifo.md) for restrictions.
-
-These are P04 extensions of the merged FIFO foundation, not new FIFO module
-introductions or P01 compute requirements.
+P03 delivers optional model-backed payload storage for `Fifo`, `AsyncFifo`,
+and `FifoCoreFunctor`. P04 wrappers such as `ReadyValidQueue` and
+`ReadyValidAsyncFifo` reuse that backing; they do not add separate transport
+implementations.
 
 ## Start here
 

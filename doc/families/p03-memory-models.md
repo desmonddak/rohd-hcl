@@ -22,8 +22,9 @@ family. To keep that boundary:
   their former libraries on this branch re-export them.
 - `BankAddressMapper` replaces the separate bank and row calculations in
   `MemoryBankAdmission` and `BankedSynchronousMemory`.
-- Model-backed FIFO storage, its benchmark cases, and the recorded benchmark
-  report remain with P04's FIFO model scope.
+- Model-backed FIFO storage, its behavioral exports and images, its benchmark
+  cases, and the benchmark report are delivered with the other memory backings.
+  Ready/valid and credit FIFO wrappers remain with P04 and P05.
 
 Use this family when a design extends the P00 memory foundation with a new
 addressed-storage policy, memory access composition, specialized backing, or
@@ -78,8 +79,9 @@ Use the [behavioral-model guide](../components/behavioral_models.md) to select a
 supported backend. Behavioral Verilog is simulation-only, and SystemC support
 does not automatically imply behavioral Verilog or whole-hierarchy support.
 The concurrent behavioral cache is not a cycle-equivalent replacement for
-every cache controller. FIFO adapters and tagged-control consumers remain
-P04/P08 work; the common model extensions are a P03 shared scope.
+every cache controller. FIFO payload backing is part of this P03 shared scope;
+FIFO transport wrappers and tagged-control consumers remain P04, P05, and P08
+work.
 
 ## Start here
 
