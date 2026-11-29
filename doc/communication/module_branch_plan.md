@@ -12,7 +12,7 @@ This keeps a branch reviewable without separating a component from the
 contracts required to use it.
 
 The [module branch partition](./module_branch_partition.csv) is the
-authoritative row-level inventory. It contains 478 assigned module rows,
+authoritative row-level inventory. It contains 484 assigned module rows,
 16 shared-scope records, and three deferred module rows. Family assignments
 include existing baseline components; they are not counts of new introductions.
 The [family development plans](../families/README.md) track delivery scope and
@@ -94,7 +94,7 @@ branch deliveries on top of that merged baseline.
 | ---: | --- | --- | --- | ---: | ---: | --- | --- |
 | 00 | `P00` | `main` | Merged foundation | 0 | 12 | ROHD baseline | [P00](../families/p00-foundation.md) |
 | 01 | `P01` | `hcl-compute-primitives` | Arithmetic, binary math, bit operations, encodings, and clocking | 112 | 1 | `P00` | [Compute primitives](../families/p01-compute-primitives.md) |
-| 02 | `P02` | `hcl-inference` | Inference engines plus the storage, Ready/Valid, and dataflow closure required to use them | 37 | 0 | `P00`, `P01` | [Inference foundation](../families/p02-inference.md) |
+| 02 | `P02` | `hcl-inference` | Inference engines plus the storage, Ready/Valid, and dataflow closure required to use them | 43 | 0 | `P00`, `P01` | [Inference foundation](../families/p02-inference.md) |
 | 03 | `P03` | `hcl-memory-models` | Remaining memory, storage, associative state, CSR, and software models | 31 | 1 | `P00`, `P01`, `P02` | [Memory and storage](../families/p03-memory-models.md) |
 | 04 | `P04` | `hcl-ready-valid` | Remaining Ready/Valid buffers, queues, routing, adapters, arbitration, and control | 55 | 1 | `P00`, `P01`, `P02`, `P03` | [Ready/Valid](../families/p04-ready-valid.md) |
 | 05 | `P05` | `hcl-credit-transport` | Credit accounting, conversion, queues, routing, and CDC | 29 | 0 | `P00`, `P01`, `P02`, `P03`, `P04` | [Credit transport](../families/p05-credit-transport.md) |
@@ -102,7 +102,7 @@ branch deliveries on top of that merged baseline.
 | 07 | `P07` | `hcl-error-control` | Protection, CRC, BCH, LDPC, Reed-Solomon, and protected memory | 61 | 0 | `P00`, `P01`, `P02`, `P03`, `P04`, `P06` | [Error control](../families/p07-error-control.md) |
 | 08 | `P08` | `hcl-tagged-flow` | Tagged allocation, completion, memory, recovery, scheduling, and state | 99 | 1 | `P00`, `P01`, `P02`, `P03`, `P04`, `P06` | [Tagged flow](../families/p08-tagged-flow.md) |
 | 09 | `P09` | `hcl-interfaces-interconnect` | AMBA/SPI endpoints, routers, and switches | 14 | 0 | `P00`, `P01`, `P02`, `P03`, `P04`, `P05`, `P08` | [Interfaces and interconnect](../families/p09-interfaces-interconnect.md) |
-| | | | **Assigned total** | **478** | **16** | | |
+| | | | **Assigned total** | **484** | **16** | | |
 
 ## P01 delivery checkpoint after rebasing
 
@@ -175,8 +175,10 @@ Every family branch must:
 
 1. build on the merged main foundation and only the family dependencies listed
    above;
-2. include its implementation, public barrel exports, tests, and generated-HDL
-   validation appropriate to the component;
+2. bring focused regressions over with the implementation and public barrel
+   exports. Check that the partition's test paths resolve on the delivery
+   branch, and split out tests that require later families. Run the applicable
+   simulation and generated-HDL checks before release;
 3. update its [family guide](../families/README.md) and focused component
    guides with selection and usage information;
 4. add configuration, registry, and source-view entries only for components it

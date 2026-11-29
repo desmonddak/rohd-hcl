@@ -15,7 +15,7 @@ For component selection and usage, start with the permanent
 | --- | --- | ---: | ---: | --- |
 | `main` | Merged foundation (P00) | 0 | 12 | [P00 foundation](./p00-foundation.md) |
 | `hcl-compute-primitives` | Compute primitives | 112 | 1 | [P01](./p01-compute-primitives.md) |
-| `hcl-inference` | Inference foundation | 37 | 0 | [P02](./p02-inference.md) |
+| `hcl-inference` | Inference foundation | 43 | 0 | [P02](./p02-inference.md) |
 | `hcl-memory-models` | Memory and storage | 31 | 1 | [P03](./p03-memory-models.md) |
 | `hcl-ready-valid` | Ready/Valid transport | 55 | 1 | [P04](./p04-ready-valid.md) |
 | `hcl-credit-transport` | Credit-controlled transport | 29 | 0 | [P05](./p05-credit-transport.md) |
