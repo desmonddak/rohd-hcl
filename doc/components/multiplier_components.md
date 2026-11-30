@@ -317,6 +317,36 @@ in their output rows, so the individual addends may differ from the default
 tree even when their sum agrees. The estimates guide elaboration only; they do
 not add RTL delays or guarantee post-synthesis timing.
 
+Rows may have any widths and shifts. An output row whose bits would not pack
+into their own columns above the shift of its input row keeps its column
+positions, as rows of a custom-configured or 4:2 tree do.
+
+### Checking a Tree's Placement
+
+`CompressionCertificate` records where the compressors of a combinational
+tree are placed, by following each bit of the output rows back through the
+hardware as built to a compressor or to a bit of an input row. Its `keepsSum`
+holds when every wire is used exactly once at its own weight: each input bit
+and each compressor output is taken by one compressor of its column, or sits
+at the position of its column in one output row. The output rows of such a
+tree add up to the input rows, each shifted to its place, modulo two to the
+width of the outputs, which is proved once for trees of every width and
+arrangement; see
+[formal verification](../formal_verification.md#compression-trees).
+The check simulates nothing and takes milliseconds for a 64-bit multiplier.
+
+```dart
+final tree = ColumnCompressor(rows, rowShifts, use42Compressors: true);
+final certificate = CompressionCertificate.of(tree);
+assert(certificate.keepsSum, certificate.failure);
+```
+
+`failure` names the wire that is unused, used twice or in the wrong column.
+`CompressionCertificate.between` records a tree of `Compressor2` and
+`Compressor3` between any input and output rows. A clocked tree, or one with
+other logic between its rows, cannot be recorded and throws a
+`RohdHclException`.
+
 The `EvaluateLiveColumnCompressor` extension can print the compression
 progress. Here is the legend for these printouts.
 

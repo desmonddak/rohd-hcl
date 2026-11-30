@@ -3,6 +3,7 @@
 
 export 'carry_save_multiplier.dart';
 export 'column_compressor.dart';
+export 'compression_certificate.dart';
 export 'evaluate_compressor.dart';
 export 'evaluate_partial_product.dart';
 export 'multiplicand_selector.dart';

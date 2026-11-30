@@ -421,6 +421,63 @@ The certificate says nothing of what surrounds the network, such as how an
 adder forms its carry groups and sum bits; those are the same at every bit
 and are proved with the whole adder at the widths in the table below.
 
+#### Compression trees
+
+A compression tree is covered the same way. `CompressionCertificate` records
+the compressors between the input rows and the output rows of a tree, by
+following each output bit back through the hardware as built: through
+connections, concatenations and slices to a `Compressor2` or `Compressor3`
+or to a bit of an input row. Nothing is taken from the generator's own
+account of what it placed. `lean/RohdHcl/Spec/CompressionTree.lean` states
+when a record is certified and proves what follows:
+
+```lean
+/-- Whether every wire is used exactly once at its own weight: each input
+and each compressor output is taken by one compressor of its column or
+sits at the position of its column in one output row, and nothing else
+does. -/
+def CompressionRecord.certified (record : CompressionRecord) : Bool
+
+theorem CompressionRecord.keeps_sum (record : CompressionRecord)
+    (certified : record.certified = true) (inputs : List Bool)
+    (sized : inputs.length = record.columns.length) :
+    weighted (compressed inputs record.steps) (outputWires record.rows) % 2 ^ record.width =
+      weighted inputs (inputWires 0 record.columns) % 2 ^ record.width
+```
+
+`weighted` counts a set wire of column `c` as `2 ^ c`, and `compressed` gives
+the value of every wire. So the output rows add up to the input rows, each
+shifted to its place, modulo two to the width: for any number of rows of any
+widths and shifts, and whatever compressors are placed where. A carry out of
+the last column is dropped, and a 4:2 compressor is the two full adders it
+is made of. The theorem rests on Lean's kernel alone.
+
+| Part | How | Covers |
+| --- | --- | --- |
+| A certified record keeps the sum | proved once in Lean | every width, arrangement of rows and placement |
+| The record of an instance is certified | `CompressionCertificate.keepsSum` in Dart, in milliseconds | that instance; the trees of multipliers of radix 2, 4 and 16 at 4 to 16 bits, signed and not, and at 32 and 64 bits, with 3:2 and 4:2 compressors and a delay table; of a multiply-accumulate and a dot product; and of 300 arrangements of rows with random widths and shifts |
+| The Dart check is Lean's `certified` | the same records checked by Lean's kernel | nine trees of up to 27 input bits; three wrong trees refused by both |
+| The record is the hardware | `bv_decide`: each output bit of the translated tree is its wire of the record | the same nine trees: four rows of four bits, rows that are not arranged as partial products are, and the rows of a signed 6-bit radix-4 multiplier, each with 3:2 and 4:2 compressors |
+| What the theorem says is what the hardware does | `bv_decide`: the two output rows add up to the shifted input rows | the same nine trees |
+
+The record of a tree of 3:2 compressors is not the hardware of the 4:2 tree
+on the same rows, and Lean refuses the claim that it is.
+
+This covers the tree at widths where a multiplier is neither proved whole
+nor simulated on every input. It does not cover the partial products that
+enter the tree or the adder that follows it: the adder has its own
+[contract](#proving-a-component-from-the-contracts-of-what-it-holds), and
+the partial products are proved with the whole multiplier at the widths in
+the table below. A clocked tree is not recorded.
+
+The check found a defect on its first run over arbitrary rows: without 4:2
+compressors, `ColumnCompressor` packed the bits of an output row above the
+shift of its input row, which is right for partial products and wrong for
+rows in general. Two one-bit rows shifted by 1 and 0, both set, added up to
+2. The certificate and a simulation agreed on each of 1,200 arrangements,
+of which 309 added up wrongly; an output row that would not pack now keeps
+its columns.
+
 ## ROHD-HCL arithmetic
 
 `test/formal/hcl/lean_hcl_arithmetic_test.dart` and
@@ -1186,13 +1243,12 @@ for what larger instances cost. Two limits are firm. Multiplier equivalence
 grows quickly: a radix-4 compression-tree multiplier is proved equal to the
 product at 8 bits in 19 seconds and not at 10 bits in 200. And every proof
 is of one instance: symbolic widths cover only operations that are the same
-at every width, so arithmetic built bit by bit (compressor trees, Booth
-encoders) is proved width by width. Prefix networks are covered at every
-size by [a check of each instance and one theorem](#one-theorem-for-every-size-of-a-generator);
-a compressor tree, whose compressors each keep the weighted sum of a column,
-could be covered the same way. Proving a generator itself for all widths
-needs a hand-written model of it with induction lemmas, connected to
-generated instances.
+at every width, so arithmetic built bit by bit (Booth encoders and their
+partial products) is proved width by width. Prefix networks and compression
+trees are covered at every size by
+[a check of each instance and one theorem](#one-theorem-for-every-size-of-a-generator).
+Proving a generator itself for all widths needs a hand-written model of it
+with induction lemmas, connected to generated instances.
 An equivalence of two implementations is much cheaper than either against a
 specification, so a wide instance is best reached by proving one
 implementation at a small format and the others equal to it at a large one.
