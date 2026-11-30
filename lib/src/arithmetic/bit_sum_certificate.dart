@@ -48,6 +48,67 @@ BitPolynomial _times(BitPolynomial a, BitPolynomial b) {
   return product;
 }
 
+/// Sums and products of polynomials in numbered bits.
+extension BitPolynomialArithmetic on BitPolynomial {
+  /// This plus [other], or plus [times] times [other].
+  BitPolynomial plus(BitPolynomial other, {BigInt? times}) =>
+      _plus(this, other, times);
+
+  /// This times [other], where a bit times itself is itself.
+  BitPolynomial times(BitPolynomial other) => _times(this, other);
+}
+
+/// The polynomial of the number whose bit `i` of [width] is numbered bit
+/// `first + i`, whose last bit counts as negative if it is [signed], or,
+/// with [signedIf], where that numbered bit is set.
+BitPolynomial bitNumber(int first, int width,
+        {required bool signed, int? signedIf}) =>
+    {
+      for (var bit = 0; bit < width; bit++)
+        BigInt.one << (first + bit): signed && bit == width - 1
+            ? -(BigInt.one << bit)
+            : BigInt.one << bit,
+      if (signedIf != null && width > 0)
+        (BigInt.one << (first + width - 1)) | (BigInt.one << signedIf):
+            -(BigInt.one << width)
+    };
+
+/// A polynomial that is known, by other means, to be a multiple of two to
+/// the width of a [BitSumCertificate] whatever its numbered bits are.
+///
+/// A certificate takes it some number of times from what is left of its
+/// bits less its total: as many as cancel numbered bit [lead], which must
+/// have the factor one in a term of its own and be in no other term.
+class BitRelation {
+  /// The numbered bit that is cancelled.
+  final int lead;
+
+  /// What is a multiple of two to the width.
+  final BitPolynomial polynomial;
+
+  /// Why it is not known to be, or `null` if it is.
+  final String? unmet;
+
+  /// The Lean `RohdHcl.Spec.BitPoly` of [polynomial], if it has a shorter
+  /// form than its terms.
+  final String? lean;
+
+  /// A [polynomial] known to be a multiple of two to the width unless
+  /// [unmet], to be taken as many times as cancel bit [lead].
+  BitRelation(this.lead, BitPolynomial polynomial, {this.unmet, this.lean})
+      : polynomial = UnmodifiableMapView(polynomial) {
+    final mask = BigInt.one << lead;
+    if (polynomial[mask] != BigInt.one ||
+        polynomial.keys
+                .where((product) => product & mask != BigInt.zero)
+                .length !=
+            1) {
+      throw RohdHclException('Bit $lead must have the factor one in a term '
+          'of its own and be in no other term.');
+    }
+  }
+}
+
 final BitPolynomial _one = {BigInt.zero: BigInt.one};
 
 /// A bit made from numbered bits by gates.
@@ -164,8 +225,9 @@ final class BitBinary extends BitExpr {
 }
 
 /// Writes bits of built hardware as gates of chosen bits, by following each
-/// back through connections, concatenations, slices and one-bit AND, OR,
-/// XOR and NOT gates.
+/// back through connections, concatenations, slices, replications, shifts
+/// by a constant, multiplexers, and AND, OR, XOR and NOT gates and
+/// reductions.
 class BitTracer {
   /// What each bit of each chosen or already followed signal is.
   final Map<Logic, List<BitExpr?>> _known = Map.identity();
@@ -181,10 +243,23 @@ class BitTracer {
     }
   }
 
+  /// How far a shift gate shifts, which must be a constant.
+  int _amount(Module shift) {
+    Logic? amount = shift.inputs.values.elementAt(1);
+    while (amount != null && amount is! Const) {
+      amount = amount.srcConnection;
+    }
+    if (amount == null) {
+      throw RohdHclException('${shift.name} shifts by a signal.');
+    }
+    return amount.value.toInt();
+  }
+
   /// What bit [index] of [signal] is.
   ///
   /// Throws a [RohdHclException] on reaching anything but a chosen signal,
-  /// a constant, a connection, a concatenation, a slice or a one-bit gate.
+  /// a constant, a connection, a concatenation, a slice, a replication, a
+  /// shift by a constant, a multiplexer or a bitwise gate or reduction.
   BitExpr bit(Logic signal, [int index = 0]) {
     final cached = _known[signal]?[index];
     if (cached != null) {
@@ -193,7 +268,10 @@ class BitTracer {
     final BitExpr found;
     final source = signal.srcConnection;
     final module = signal.isOutput ? signal.parentModule : null;
-    BitExpr input(int which) => bit(module!.inputs.values.elementAt(which));
+    Logic input(int which) => module!.inputs.values.elementAt(which);
+    BitExpr reduced(BitGate gate) => [
+          for (var i = 0; i < input(0).width; i++) bit(input(0), i)
+        ].reduce((so, next) => BitBinary(gate, so, next));
     if (signal is Const) {
       found = signal.value[index] == LogicValue.one ? _set : _clear;
     } else if (source != null) {
@@ -215,19 +293,44 @@ class BitTracer {
           module.startIndex <= module.endIndex
               ? module.startIndex + index
               : module.startIndex - index);
-    } else if (signal.width == 1 && module is NotGate) {
-      found = BitNot(input(0));
-    } else if (signal.width == 1 && module is And2Gate) {
-      found = BitBinary(BitGate.and, input(0), input(1));
-    } else if (signal.width == 1 && module is Or2Gate) {
-      found = BitBinary(BitGate.or, input(0), input(1));
-    } else if (signal.width == 1 && module is Xor2Gate) {
-      found = BitBinary(BitGate.xor, input(0), input(1));
+    } else if (module is ReplicationOp) {
+      found = bit(input(0), index % input(0).width);
+    } else if (module is LShift) {
+      final from = index - _amount(module);
+      found = from < 0 ? _clear : bit(input(0), from);
+    } else if (module is RShift) {
+      final from = index + _amount(module);
+      found = from >= signal.width ? _clear : bit(input(0), from);
+    } else if (module is ARShift) {
+      final from = index + _amount(module);
+      found = bit(input(0), from >= signal.width ? signal.width - 1 : from);
+    } else if (module is Mux) {
+      final control = bit(input(0));
+      found = BitBinary(
+          BitGate.or,
+          BitBinary(BitGate.and, control, bit(input(2), index)),
+          BitBinary(BitGate.and, BitNot(control), bit(input(1), index)));
+    } else if (module is NotGate) {
+      found = BitNot(bit(input(0), index));
+    } else if (module is And2Gate) {
+      found =
+          BitBinary(BitGate.and, bit(input(0), index), bit(input(1), index));
+    } else if (module is Or2Gate) {
+      found = BitBinary(BitGate.or, bit(input(0), index), bit(input(1), index));
+    } else if (module is Xor2Gate) {
+      found =
+          BitBinary(BitGate.xor, bit(input(0), index), bit(input(1), index));
+    } else if (module is AndUnary) {
+      found = reduced(BitGate.and);
+    } else if (module is OrUnary) {
+      found = reduced(BitGate.or);
+    } else if (module is XorUnary) {
+      found = reduced(BitGate.xor);
     } else {
       final from = module == null ? '' : ', an output of ${module.name}';
       throw RohdHclException('${signal.name}$from is not a chosen bit, a '
-          'constant, a connection, a concatenation, a slice or a one-bit '
-          'gate.');
+          'constant, a connection, a concatenation, a slice, a shift by a '
+          'constant, a multiplexer or a bitwise gate.');
     }
     (_known[signal] ??= List.filled(signal.width, null))[index] = found;
     return found;
@@ -238,8 +341,9 @@ class BitTracer {
 /// bits, and the polynomial in those bits that they are to add up to.
 ///
 /// If [addsUp] holds, the weighted bits add up to [total] modulo two to the
-/// [width] whatever the numbered bits are: `RohdHcl.Spec.BitSumRecord.adds_up`
-/// in `lean/RohdHcl/Spec/BitPolynomial.lean` proves that of every record.
+/// [width] whatever the numbered bits are, so long as each of [given] is a
+/// multiple of that: `RohdHcl.Spec.BitSumRecord.adds_up_given` in
+/// `lean/RohdHcl/Spec/BitPolynomial.lean` proves that of every record.
 /// The check compares polynomials, so it does not grow with the number of
 /// values the bits can take.
 class BitSumCertificate {
@@ -255,38 +359,74 @@ class BitSumCertificate {
   /// What the weighted bits are to add up to.
   final BitPolynomial total;
 
+  /// What is known of the numbered bits by other means.
+  final List<BitRelation> given;
+
+  /// The Lean `RohdHcl.Spec.BitPoly` of [total], if it has a shorter form
+  /// than its terms.
+  final String? leanTotal;
+
   /// What each numbered bit is, for [failure].
   final List<String> _names;
 
   /// The certificate that [bits] add up to [total] modulo two to the
-  /// [width], where numbered bit `i` is described by entry `i` of [names].
+  /// [width], given that each of [given] is a multiple of that, where
+  /// numbered bit `i` is described by entry `i` of [names].
   BitSumCertificate(
       {required this.width,
       required List<(BigInt weight, BitExpr bit)> bits,
       required BitPolynomial total,
-      required List<String> names})
+      required List<String> names,
+      List<BitRelation> given = const [],
+      this.leanTotal})
       : count = names.length,
         bits = UnmodifiableListView(bits),
         total = UnmodifiableMapView(total),
+        given = UnmodifiableListView(given),
         _names = names;
 
-  /// What is left of the weighted bits less [total], as a polynomial with
-  /// factors modulo two to the [width]: empty if they agree.
-  late final BitPolynomial difference = () {
+  /// The weighted bits less [total], and what each of [given] is taken
+  /// times to cancel its bit.
+  late final (BitPolynomial left, List<BitPolynomial> times) _reduced = () {
     var sum = <BigInt, BigInt>{};
     for (final (weight, bit) in bits) {
       sum = _plus(sum, bit.polynomial, weight);
     }
     sum = _plus(sum, total, -BigInt.one);
+    final times = <BitPolynomial>[];
+    for (final known in given) {
+      final mask = BigInt.one << known.lead;
+      final by = {
+        for (final MapEntry(key: product, value: factor) in sum.entries)
+          if (product & mask != BigInt.zero) product & ~mask: factor
+      };
+      sum = _plus(sum, _times(by, known.polynomial), -BigInt.one);
+      times.add(by);
+    }
+    return (sum, times);
+  }();
+
+  /// What each of [given] is taken times.
+  List<BitPolynomial> get givenTimes => _reduced.$2;
+
+  /// What is left of the weighted bits less [total] and what is [given],
+  /// as a polynomial with factors modulo two to the [width]: empty if they
+  /// agree.
+  late final BitPolynomial difference = () {
     final modulus = BigInt.one << width;
     return {
-      for (final MapEntry(key: product, value: factor) in sum.entries)
+      for (final MapEntry(key: product, value: factor) in _reduced.$1.entries)
         if (factor % modulus != BigInt.zero) product: factor % modulus
     };
   }();
 
   /// Why the bits do not add up to [total], or `null` if they do.
   late final String? failure = () {
+    for (final known in given) {
+      if (known.unmet != null) {
+        return known.unmet;
+      }
+    }
     if (difference.isEmpty) {
       return null;
     }
@@ -351,15 +491,22 @@ class BitSumCertificate {
     final listed = [
       for (final (weight, bit) in bits) '($weight, ${names[bit]})'
     ].join(', ');
-    final terms = [
-      for (final MapEntry(key: product, value: factor) in total.entries)
-        '($product, $factor)'
-    ].join(', ');
+    String terms(BitPolynomial polynomial) => '[${[
+          for (final MapEntry(key: product, value: factor)
+              in polynomial.entries)
+            '($product, $factor)'
+        ].join(', ')}]';
+    String pair(int index) => '(${terms(givenTimes[index])}, '
+        '${given[index].lean ?? terms(given[index].polynomial)})';
+    final known = [
+      for (var index = 0; index < given.length; index++) pair(index)
+    ].join(',\n    ');
     return '${lines.join('\n')}\n'
         'def $name : BitSumRecord where\n'
         '  count := $count\n'
         '  width := $width\n'
         '  bits := [$listed]\n'
-        '  total := [$terms]\n';
+        '  total := ${leanTotal ?? terms(total)}\n'
+        '${given.isEmpty ? '' : '  given := [\n    $known]\n'}';
   }
 }

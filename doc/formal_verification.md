@@ -497,7 +497,7 @@ proves that the comparison is enough:
 
 ```lean
 theorem BitSumRecord.adds_up (record : BitSumRecord) (certified : record.certified = true)
-    (values : Nat → Bool) :
+    (values : Nat → Bool) (alone : record.given = [] := by rfl) :
     weightedBits values record.bits % 2 ^ record.width =
       BitPoly.eval values record.count record.total % 2 ^ record.width
 ```
@@ -522,8 +522,88 @@ scheme in radix 2 as it was, it says at 4 by 7 bits that the bits are 1024
 away from what they are to add up to: the one that was missing.
 
 This is half of what the rows need. The other half is that each row before
-extension is its Booth digit times the multiplicand, which does not depend
-on the scheme and is still proved at each width, below.
+extension is its Booth digit times the multiplicand. The next check takes
+both halves at once.
+
+#### Partial products of any width
+
+`partialProductCertificate` does not stop at the rows before extension. It
+follows each bit of the extended rows on through the selection of a multiple
+and the encoding of the multiplier to the bits of the two operands, and
+compares the weighted sum with the product of the operands, itself a
+polynomial: one term for each pair of a bit of one and a bit of the other.
+Nothing of Booth recoding is stated. If the encoder, the selector and the
+scheme together make rows that add up to the product, the polynomials agree,
+and if they do not, they differ.
+
+Three, five, six and seven times the multiplicand, which radix 8 and 16
+select from, are made with an adder, and the polynomial of a carry chain
+grows with every bit. So those multiples are not followed. Their bits are
+numbered like the operands', and the record is *given* that each reads as
+that many times the multiplicand: a polynomial that is known to be a
+multiple of two to the width, which the check takes as many times as cancel
+the multiple's bits. `lean/RohdHcl/Spec/ProductRows.lean` proves what is
+given, and what follows from a record that passes, for operands of any
+widths:
+
+```lean
+/-- A multiple of a number made one bit wider than `columns`, as the
+multiples of a multiplicand are, is in its low `columns` the multiple of
+the number. -/
+theorem widenAs_multiple (signed : Bool) (multiple columns width : Nat) {n : Nat} (a : BitVec n)
+    (positive : 0 < n) (some : 0 < multiple) (narrow : n ≤ columns)
+    (fits : multiple * 2 ^ n ≤ 2 ^ columns) (wide : columns ≤ width) :
+    widenAs signed width
+        ((BitVec.ofNat (columns + 1) multiple * widenAs signed (columns + 1) a).setWidth columns) =
+      BitVec.ofNat width multiple * widenAs signed width a
+
+theorem timesThree (w : Nat) (x : BitVec w) : (x <<< 2) - x = BitVec.ofNat w 3 * x
+
+theorem BitSumRecord.rows_are_product (record : BitSumRecord)
+    (certified : record.certified = true) (signedA signedB : Bool) {n w : Nat}
+    (a : BitVec n) (b : BitVec w)
+    (total : record.total =
+      BitPoly.times (BitPoly.number signedA 0 n) (BitPoly.number signedB n w))
+    (inside : n + w ≤ record.count) (values : Nat → Bool)
+    (isA : ∀ i, i < n → values i = a.getLsbD i)
+    (isB : ∀ i, i < w → values (n + i) = b.getLsbD i)
+    (holds : ∀ pair ∈ record.given,
+      (2 ^ record.width : Int) ∣ BitPoly.eval values record.count pair.2) :
+    weightedBits values record.bits % 2 ^ record.width =
+      (readAs signedA a * readAs signedB b) % 2 ^ record.width
+```
+
+with `timesFive`, `timesSix` and `timesSeven` alike. All rest on Lean's
+kernel alone, and none names a width.
+
+| Part | How | Covers |
+| --- | --- | --- |
+| A certified record's bits add up to the product | proved once in Lean | operands of any widths, any radix, scheme and gates |
+| A multiple made with an adder is that multiple | proved once in Lean, from how the selector makes it | any width |
+| The record of an instance is certified | `BitSumCertificate.addsUp` in Dart; at 64 by 64 bits, 1.5 s in radix 2 and 4, 6 s in radix 8 and 45 s in radix 16 | that instance; four schemes in radix 2, 4, 8 and 16 at four shapes with each pairing of signedness, and at two shapes with either or both selected by a signal; 64 by 64 inside a multiplier; 32 by 32 in radix 16 |
+| The selector makes each multiple as the theorem has it | in Dart: the multiple is a sum or difference of two words that come to it | the same instances |
+| The Dart check is Lean's `certified` | the same records checked by Lean | seven matrices to 16 by 16 bits; one set of rows refused by both |
+| The record is the hardware | `bv_decide`: each bit of the rows is its bit of the record, and each multiple is the theorem's | the same seven |
+| What the theorem says is what the hardware does | `bv_decide`: the rows add up to the product of the extended operands | six of them, to 12 operand bits |
+
+Lean's kernel evaluates the check of a record up to 12 operand bits in
+radix 2 to 8. It is slow on the polynomials of radix 16, and at 16 by 16
+bits, where Lean's compiler evaluates the check instead (`native_decide`,
+three seconds) and the proof rests on the compiler as `bv_decide` does.
+
+Signedness selected by a signal is one more numbered bit for each operand
+it selects: the operand's last bit counts as negative where that bit is
+set, which is one more term of the polynomial. The check covers both
+settings at once, by the theorem `BitSumRecord.adds_up`. One such matrix is
+tied in Lean as the others are; that its total is the product of the
+operands as the signals have them read is not a theorem of every width
+yet, and is shown there by `bv_decide`.
+
+What remains per instance is the check, which is not a proof of that size:
+at 64 by 64 bits it compares 4,096 terms. What remains unproved above the
+tied sizes is that the recorder reads the hardware rightly, as for
+[prefix networks](#one-theorem-for-every-size-of-a-generator) and
+[trees](#compression-trees).
 
 #### Multipliers from their parts
 
@@ -532,7 +612,11 @@ whole against the product it is out of reach above 8 bits. Proved by parts
 it is not, because each part has a statement that does not grow with the
 others.
 
-**The rows add up to the product.** A sign extension scheme moves bits
+**The rows add up to the product.** This is now covered at every width by
+[the check above](#partial-products-of-any-width); the proof here came
+first, is of each width, and is kept because it ends in a Lean theorem
+about the hardware's rows, which `product_of_tree` uses.
+A sign extension scheme moves bits
 between rows and folds constants in, so no row of the matrix is one Booth
 digit times the multiplicand. But each bit of the matrix depends on few
 digits of the multiplier, and the bits that depend on the same digits, at
@@ -612,6 +696,7 @@ of that for a list of components in one Lean build.
 | `NativeMultiplier`, `CompressionTreeMultiplier` (radix 2 and 4, signed) | widths 4, 6 | the product of the extended operands |
 | `CompressionTreeMultiplier` [from its parts](#multipliers-from-their-parts) | 6, 8 and 12 bits; 16 and 32 bits given the tree's certificate | the product of the extended operands |
 | `PartialProduct` rows in radix 2, 4, 8 and 16 with three sign extension schemes | to 16 by 16 and 12 by 20, and 32 by 32 inside a multiplier | the rows add up to the product |
+| `PartialProductGenerator` rows in radix 2, 4, 8 and 16 with four sign extension schemes, [by a check and one theorem](#partial-products-of-any-width) | any widths; checked to 64 by 64 | the rows add up to the product |
 | `FloatingPointAdderSinglePath`, `FloatingPointAdderDualPath` | every rounding mode at E2M3 or E3M2; E3M3, E3M4, E4M3, E5M2; a wider result mantissa; equal to each other at E5M10 | `FP.add` |
 | `FloatingPointMultiplierSimple` | every rounding mode at E3M3; E4M5 into E3M2 | `FP.mul` |
 | `FloatingPointConverter` | every rounding mode E4M6 to E3M4; narrower, wider, equal | `FP.convert` |
@@ -1358,9 +1443,9 @@ product at 8 bits in 19 seconds and not at 10 bits in 200, which is why a
 multiplier is proved [from its parts](#multipliers-from-their-parts)
 instead. And every proof
 is of one instance: symbolic widths cover only operations that are the same
-at every width, so arithmetic built bit by bit (Booth encoders and their
-partial products) is proved width by width. Prefix networks and compression
-trees are covered at every size by
+at every width, so arithmetic built bit by bit is proved width by width.
+Prefix networks, compression trees and the partial products of Booth
+encoders are covered at every size by
 [a check of each instance and one theorem](#one-theorem-for-every-size-of-a-generator).
 Proving a generator itself for all widths needs a hand-written model of it
 with induction lemmas, connected to generated instances.

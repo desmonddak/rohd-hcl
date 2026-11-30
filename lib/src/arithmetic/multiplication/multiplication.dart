@@ -10,6 +10,7 @@ export 'multiplicand_selector.dart';
 export 'multiplier.dart';
 export 'multiplier_components.dart';
 export 'multiplier_encoder.dart';
+export 'partial_product_certificate.dart';
 export 'partial_product_generator.dart';
 export 'partial_product_sign_extend.dart';
 export 'sign_extension_certificate.dart';

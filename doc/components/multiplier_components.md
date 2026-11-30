@@ -237,6 +237,20 @@ final certificate = signExtensionCertificate(ppg, CompactRectSignExtension.new);
 assert(certificate.addsUp, certificate.failure);
 ```
 
+`partialProductCertificate` checks the whole matrix instead: that the
+extended rows add up to the multiplicand times the multiplier, by following
+each bit back to the bits of the two operands. It covers the encoder and the
+selector as well as the strategy, in any radix, with signedness fixed or
+selected by a signal, and takes a second or two for operands of 64 bits in
+radix 4; see
+[formal verification](../formal_verification.md#partial-products-of-any-width).
+`recordingPartialProducts` does the same for the rows inside a multiplier.
+
+```dart
+final certificate = partialProductCertificate(ppg, CompactRectSignExtension.new);
+assert(certificate.addsUp, certificate.failure);
+```
+
 ### Partial Product Visualization
 
 Creating new arithmetic building blocks from these components is tricky and
