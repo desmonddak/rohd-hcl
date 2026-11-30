@@ -225,6 +225,18 @@ Apply a strategy by constructing it with the partial-product generator (or the
 CompactSignExtension(ppg).signExtend();
 ```
 
+`signExtensionCertificate` applies a strategy and checks that the extended
+rows add up to what the rows were before, for every value of both operands at
+once: it compares them as polynomials in the bits and signs of the rows. Use
+it on a new strategy, or at a size too large to simulate; see
+[formal verification](../formal_verification.md#sign-extension-of-partial-products).
+`recordingSignExtension` does the same for the rows inside a multiplier.
+
+```dart
+final certificate = signExtensionCertificate(ppg, CompactRectSignExtension.new);
+assert(certificate.addsUp, certificate.failure);
+```
+
 ### Partial Product Visualization
 
 Creating new arithmetic building blocks from these components is tricky and

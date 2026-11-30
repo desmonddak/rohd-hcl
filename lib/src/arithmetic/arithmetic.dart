@@ -4,6 +4,7 @@
 export 'accumulation/accumulation.dart';
 export 'addition/addition.dart';
 export 'arithmetic_utils.dart';
+export 'bit_sum_certificate.dart';
 export 'conversion/conversion.dart';
 export 'division_and_roots/division_and_roots.dart';
 export 'finite_field/finite_field.dart';

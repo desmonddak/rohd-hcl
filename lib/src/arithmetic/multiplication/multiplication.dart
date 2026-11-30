@@ -12,5 +12,6 @@ export 'multiplier_components.dart';
 export 'multiplier_encoder.dart';
 export 'partial_product_generator.dart';
 export 'partial_product_sign_extend.dart';
+export 'sign_extension_certificate.dart';
 export 'unsigned_mul_with_overflow.dart';
 export 'valid_only_carry_save_multiplier.dart';

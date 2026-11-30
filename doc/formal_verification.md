@@ -478,6 +478,53 @@ rows in general. Two one-bit rows shifted by 1 and 0, both set, added up to
 of which 309 added up wrongly; an output row that would not pack now keeps
 its columns.
 
+#### Sign extension of partial products
+
+A sign extension scheme rewrites the rows of partial products: it inverts
+signs, adds stop bits and ones, folds one row's sign into another through
+chains of gates. Whether the rewritten rows add up to what the rows were is
+a question about the scheme, not about the multiplicand or the multiplier,
+and it is answered at any size without a proof of that size.
+
+`signExtensionCertificate` follows each bit of the extended rows back
+through the gates the scheme added to the bits and signs of the rows before
+it ran, and writes it as a polynomial in those: `x & y` is `x * y`, `!x` is
+`1 - x`, `x ^ y` is `x + y - 2 * x * y`. The weighted sum of those
+polynomials is compared, factor by factor modulo two to the width of the
+product, with the rows before read as signed numbers: each row's bits, less
+its top bit carried on, plus its sign. `lean/RohdHcl/Spec/BitPolynomial.lean`
+proves that the comparison is enough:
+
+```lean
+theorem BitSumRecord.adds_up (record : BitSumRecord) (certified : record.certified = true)
+    (values : Nat → Bool) :
+    weightedBits values record.bits % 2 ^ record.width =
+      BitPoly.eval values record.count record.total % 2 ^ record.width
+```
+
+for any bits, gates and width, on Lean's kernel alone. The check is told
+nothing of how a scheme works.
+
+| Part | How | Covers |
+| --- | --- | --- |
+| A certified record adds up | proved once in Lean | every size, scheme and arrangement of gates |
+| The record of an instance is certified | `BitSumCertificate.addsUp` in Dart; half a second at 64 by 64 bits | that instance; `Brute`, `StopBits`, `Compact` and `CompactRect` in radix 2, 4, 8 and 16, each at nine shapes to 32 by 32 bits and four pairings of signedness; and 64 by 64 inside a multiplier |
+| The Dart check is Lean's `certified` | the same records checked by Lean's kernel | six matrices of up to 12 operand bits; two wrong schemes refused by both |
+| The record is the hardware | `bv_decide`: each bit of the extended rows is its bit of the record | the same six |
+| What the theorem says is what the hardware does | `bv_decide`: the extended rows add up to the rows before as signed numbers | the same six |
+
+Signedness selected at run time is not recorded. The last digit of an
+unsigned multiplier is never negative, and its row's sign is taken to be
+clear.
+
+The check finds what is wrong as well as that something is. Of the stop-bit
+scheme in radix 2 as it was, it says at 4 by 7 bits that the bits are 1024
+away from what they are to add up to: the one that was missing.
+
+This is half of what the rows need. The other half is that each row before
+extension is its Booth digit times the multiplicand, which does not depend
+on the scheme and is still proved at each width, below.
+
 #### Multipliers from their parts
 
 A multiplier is partial products, a compression tree and an adder. Proved
