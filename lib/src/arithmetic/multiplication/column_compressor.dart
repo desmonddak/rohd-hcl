@@ -476,9 +476,27 @@ class ColumnCompressor extends Module {
     return maxW;
   }
 
+  /// Whether the columns that hold a bit of [row] are consecutive from the
+  /// shift of that input row, so that those bits above that many zeros are
+  /// in their own columns.
+  @internal
+  bool packsFromShift(int row) {
+    final held = [
+      for (var col = 0; col < columns.length; col++)
+        if (row < columns[col].length) col
+    ];
+    return row < _rowShift.length &&
+        held.isNotEmpty &&
+        held.first == _rowShift[row] &&
+        held.last - held.first + 1 == held.length;
+  }
+
   /// Convert a row to a [Logic] bitvector
   Logic _extractRow(int row) {
     final width = maxWidth();
+    // Rows that would not pack into their own columns keep them instead.
+    final usesColumnAlignedRows =
+        this.usesColumnAlignedRows || !packsFromShift(row);
 
     final rowBits = <Logic>[];
     for (var col = columns.length - 1; col >= 0; col--) {

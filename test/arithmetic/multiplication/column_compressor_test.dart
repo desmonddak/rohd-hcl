@@ -176,6 +176,68 @@ void main() {
     await Simulator.reset();
   });
 
+  // Without 4:2 compressors or a delay table, an output row is packed above
+  // as many zeros as its input row is shifted, which puts its bits in their
+  // own columns only for rows arranged as partial products are.
+  test('rows of any widths and shifts add up to the rows given', () async {
+    final random = Random(29);
+    final arrangements = [
+      ([1, 1], [1, 0]),
+      ([1, 1], [0, 2]),
+      ([5, 7], [3, 2]),
+      ([6], [2]),
+      ([1, 1, 1], [0, 0, 3]),
+      ([4, 3, 9, 9, 1, 3, 8, 8, 4], [1, 5, 2, 1, 3, 5, 1, 1, 4]),
+      for (var i = 0; i < 40; i++)
+        () {
+          final rows = 1 + random.nextInt(8);
+          return (
+            [for (var row = 0; row < rows; row++) 1 + random.nextInt(8)],
+            [for (var row = 0; row < rows; row++) random.nextInt(5)]
+          );
+        }()
+    ];
+    for (final (widths, shifts) in arrangements) {
+      final rows = [for (final width in widths) Logic(width: width)];
+      final compressor = ColumnCompressor(rows, shifts);
+      await compressor.build();
+      final width = compressor.add0.width;
+      for (var trial = 0; trial < 40; trial++) {
+        var expected = BigInt.zero;
+        for (final (row, input) in rows.indexed) {
+          final value = trial == 0
+              ? (1 << widths[row]) - 1
+              : random.nextInt(1 << widths[row]);
+          input.put(value);
+          expected += BigInt.from(value) << shifts[row];
+        }
+        expect(
+            (compressor.add0.value.toBigInt() +
+                    compressor.add1.value.toBigInt())
+                .toUnsigned(width),
+            expected.toUnsigned(width),
+            reason: 'widths $widths shifted by $shifts');
+      }
+    }
+  });
+
+  test('a clocked row that does not pack keeps its columns', () async {
+    final clk = SimpleClockGenerator(10).clk;
+    final rows = [Logic(width: 5), Logic(width: 7)];
+    final compressor = ColumnCompressor(rows, [3, 2], clk: clk);
+    await compressor.build();
+    unawaited(Simulator.run());
+    for (final (first, second) in [(31, 127), (21, 90), (1, 64)]) {
+      rows[0].inject(first);
+      rows[1].inject(second);
+      await clk.nextPosedge;
+      await clk.nextNegedge;
+      expect(compressor.add0.value.toInt() + compressor.add1.value.toInt(),
+          (first << 3) + (second << 2));
+    }
+    await Simulator.endSimulation();
+  });
+
   test('delay tables derive 4:2 pin paths and validate their shape', () {
     final sum = <double>[1, 2, 3];
     final fullAdder = CompressorDelayTable(sum: sum, carry: [4, 5, 6]);

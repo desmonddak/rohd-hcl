@@ -31,6 +31,8 @@ extension EvaluateLiveColumnCompressor on ColumnCompressor {
     var accum = BigInt.zero;
 
     for (var row = 0; row < rows; row++) {
+      final usesColumnAlignedRows =
+          this.usesColumnAlignedRows || !packsFromShift(row);
       final shift = usesColumnAlignedRows ? 0 : rowShift[row];
       final rowLogic = <Logic>[];
       for (var col = columns.length - 1; col >= 0; col--) {
