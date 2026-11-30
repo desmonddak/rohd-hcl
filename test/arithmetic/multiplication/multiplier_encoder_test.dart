@@ -514,6 +514,36 @@ void main() {
       );
     }
   });
+  // The compact form folds the sign of the last row into the extension of
+  // the first. Where that sign lands beyond it, the rows used to add up to
+  // something else; the rectangular form is used there instead.
+  group('PartialProduct: compact with a much wider signed multiplier', () {
+    for (final (radix, widthX, widthY, runtime) in [
+      (2, 4, 5, false),
+      (4, 4, 7, false),
+      (8, 4, 7, false),
+      (4, 3, 7, true),
+    ]) {
+      testPartialProductExhaustive(
+        'wide_multiplier_R${radix}_W${widthX}x${widthY}_'
+        '${runtime ? 'runtime' : 'SD1_SM1'}_compact',
+        () {
+          StaticOrRuntimeParameter signed(String name) => runtime
+              ? StaticOrRuntimeParameter.runtime(Logic(name: name), name: name)
+              : StaticOrRuntimeParameter.staticValue(value: true);
+          final pp = PartialProductGenerator(
+            Logic(name: 'X', width: widthX),
+            Logic(name: 'Y', width: widthY),
+            RadixEncoder(radix),
+            signedMultiplicand: signed('signedX'),
+            signedMultiplier: signed('signedY'),
+          );
+          CompactSignExtension(pp).signExtend();
+          return pp;
+        },
+      );
+    }
+  });
   group('PartialProduct: minimum rectangle', () {
     for (var radix = 2; radix < 32; radix *= 2) {
       final shift = radix.log2Ceil;

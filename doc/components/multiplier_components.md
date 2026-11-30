@@ -212,7 +212,9 @@ strategies range from simple reference implementations to compact forms:
 - `StopBitsSignExtension`: A standard form which has the inverse-sign and a '1'
   stop-bit in each row
 - `CompactSignExtension`: A form that eliminates a final sign in an otherwise
-  empty final row.
+  empty final row. Where a multiplier that may be negative is enough wider
+  than the multiplicand that this sign lands beyond the first row's
+  extension, it uses the `CompactRectSignExtension` layout.
 - `CompactRectSignExtension`: An enhanced form of compact that can handle
   rectangular multiplications.
 

@@ -180,38 +180,30 @@ void main() {
     await checks.run();
   });
 
-  // `CompactSignExtension` is for operands of one width. With a signed
-  // multiplier wider than the multiplicand its rows add up to something
+  // Rows of signed operands that are not sign extended add up to something
   // else.
   test('rows that do not add up to the product are refused', () async {
     final a = leanInput('a', 4);
-    final b = leanInput('b', 7);
+    final b = leanInput('b', 4);
     final matrix =
-        _matrix(a, b, radix: 4, signed: true, scheme: SignExtension.compact);
+        _matrix(a, b, radix: 4, signed: true, scheme: SignExtension.none);
     await matrix.build();
     expect(() => BoothRowsProof.of(matrix, a, b, radix: 4, signed: true),
         throwsA(isA<RohdHclException>()));
 
-    final square = _matrix(a, leanInput('b', 4),
-        radix: 4, signed: true, scheme: SignExtension.compact);
-    await square.build();
-    final rows = BoothRowsProof.of(square, a, square.input('multiplier'),
-        radix: 4, signed: true);
-    expect(rows.digits, 2);
-
     final model = LeanModel(matrix,
         synthesizer: LeanSynthesizer(library: 'RohdHcl'),
-        name: 'Rows_compact_R4_4x7_S');
+        name: 'Rows_none_R4_4x4_S');
     final total = [
       for (final (row, shift) in matrix.rowShift.indexed)
-        'BitVec.setWidth 11 (${model.topName} a b).row_$row <<< $shift'
+        'BitVec.setWidth 8 (${model.topName} a b).row_$row <<< $shift'
     ].join(' + ');
     final checks = LeanChecks()
       ..add(
           model,
           '''
-theorem rows_add_up (a : BitVec 4) (b : BitVec 7) :
-    $total = BitVec.signExtend 11 a * BitVec.signExtend 11 b := by
+theorem rows_add_up (a : BitVec 4) (b : BitVec 4) :
+    $total = BitVec.signExtend 8 a * BitVec.signExtend 8 b := by
   ${model.bvDecideTactic()}
 ''',
           imports: _imports,

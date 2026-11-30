@@ -221,7 +221,6 @@ class CompactSignExtension extends PartialProductSignExtension {
     if (isSignExtended) {
       throw RohdHclException('Partial Product array already sign-extended');
     }
-    isSignExtended = true;
 
     final lastRow = rows - 1;
     final firstAddend = partialProducts[0];
@@ -230,6 +229,17 @@ class CompactSignExtension extends PartialProductSignExtension {
     final firstRowQStart = selector.width - (signedMultiplicand ? 1 : 0);
     final lastRowSignPos = shift * lastRow;
     final alignRow0Sign = firstRowQStart - lastRowSignPos;
+
+    // This form folds the sign of the last row into the extension of the
+    // first, which it cannot do when that sign lands beyond it: a
+    // multiplier that may be negative and is enough wider than the
+    // multiplicand. The rectangular form handles those.
+    if (alignRow0Sign < 0 &&
+        (signedMultiplier || ppg.signedMultiplierControl.isRuntime)) {
+      CompactRectSignExtension(ppg).signExtend();
+      return;
+    }
+    isSignExtended = true;
 
     final signs = [
       for (var r = 0; r < rows; r++)

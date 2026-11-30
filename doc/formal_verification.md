@@ -530,10 +530,17 @@ and that this tree does is what its
 step is checked in Dart, not by Lean, at those sizes: the record of a tree
 is tied to the hardware in Lean only up to 27 input bits.
 
-A scheme that is wrong for its operands is refused before any proof is
-written, and by Lean when asked directly. `CompactSignExtension` with a
-signed multiplier wider than the multiplicand is such a one: of a 4 by 7 bit
-multiplier, a quarter of the products are wrong, and `bv_decide` gives one.
+Rows that do not add up to the product are refused before any proof is
+written, and by Lean when asked directly: of signed operands whose rows are
+not sign extended, `bv_decide` gives a pair whose product is wrong.
+
+Looking for the parts found two schemes that were wrong for a signed
+multiplier wider than the multiplicand. `StopBitsSignExtension` in radix 2,
+with both operands signed, left the rows one column short of the product,
+so that every bit but its sign was right. `CompactSignExtension` added up
+wrongly in many bits wherever the last row's sign lands beyond the
+extension of the first, and now uses the rectangular form there. Neither
+case is reached by a component of the library.
 
 ## ROHD-HCL arithmetic
 
