@@ -492,6 +492,28 @@ void main() {
     }
   });
 
+  // In radix 2 the stop bits have no ones after them. When the final carry
+  // is folded into a row and both operands are signed, the rows used to end
+  // one column short of the product and leave its sign bit wrong.
+  group('PartialProduct: stop bits with a much wider signed multiplier', () {
+    for (final (widthX, widthY) in [(4, 7), (3, 8), (5, 9)]) {
+      testPartialProductExhaustive(
+        'wide_multiplier_R2_W${widthX}x${widthY}_SD1_SM1_stopBits',
+        () {
+          final pp = PartialProductGenerator(
+            Logic(name: 'X', width: widthX),
+            Logic(name: 'Y', width: widthY),
+            RadixEncoder(2),
+            signedMultiplicand:
+                StaticOrRuntimeParameter.staticValue(value: true),
+            signedMultiplier: StaticOrRuntimeParameter.staticValue(value: true),
+          );
+          StopBitsSignExtension(pp).signExtend();
+          return pp;
+        },
+      );
+    }
+  });
   group('PartialProduct: minimum rectangle', () {
     for (var radix = 2; radix < 32; radix *= 2) {
       final shift = radix.log2Ceil;

@@ -391,6 +391,18 @@ class StopBitsSignExtension extends PartialProductSignExtension {
             finalCarryPos - (extensionRow.length + rowShift[finalCarryRow]),
             Const(0)))
         ..add(SignBit(signs[rows - 1]));
+      // Radix 2 has no ones after its stop bits. With both operands signed
+      // the rows then end one column short of the product, whose sign is
+      // made up here.
+      if (shift == 1 && signedMultiplicand && signedMultiplier) {
+        final productSign =
+            selector.multiplicand.width + encoder.multiplier.width - 1;
+        extensionRow
+          ..addAll(List.filled(
+              productSign - (extensionRow.length + rowShift[finalCarryRow]),
+              Const(0)))
+          ..add(Const(1));
+      }
     } else if (signedMultiplier || ppg.signedMultiplierControl.isRuntime) {
       // Create an extra row to hold the final carry bit
       partialProducts
