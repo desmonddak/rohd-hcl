@@ -478,6 +478,63 @@ rows in general. Two one-bit rows shifted by 1 and 0, both set, added up to
 of which 309 added up wrongly; an output row that would not pack now keeps
 its columns.
 
+#### Multipliers from their parts
+
+A multiplier is partial products, a compression tree and an adder. Proved
+whole against the product it is out of reach above 8 bits. Proved by parts
+it is not, because each part has a statement that does not grow with the
+others.
+
+**The rows add up to the product.** A sign extension scheme moves bits
+between rows and folds constants in, so no row of the matrix is one Booth
+digit times the multiplicand. But each bit of the matrix depends on few
+digits of the multiplier, and the bits that depend on the same digits, at
+their weights, are those digits times the multiplicand and a constant; the
+constants add up to zero. `test/formal/hcl/booth_rows_proof.dart` finds
+these parts by simulation and writes the proof: each part by `bv_decide`,
+which is a problem as wide as the multiplicand and a few bits of the
+multiplier, and then one theorem of `lean/RohdHcl/Spec/Booth.lean`:
+
+```lean
+/-- `a` times Booth digit `row` of `y` in radix `2 ^ (most + 1)`, at the
+weight of that digit. -/
+def boothRow (most : Nat) (a y : BitVec w) (row : Nat) : BitVec w
+
+theorem boothRows_eq_mul (most : Nat) (a y : BitVec w) (rows : Nat)
+    (signed : y = (y.setWidth (rows * (most + 1) + most + 1)).signExtend w) :
+    boothRows most a y (rows + 1) = a * y
+```
+
+The theorem holds in every radix, at every width and for every number of
+rows, and rests on Lean's kernel alone. The parts are only a plan: nothing
+is assumed of how they were found, and Lean refuses a plan that is wrong.
+The same code proves every scheme and radix tried, since it is told nothing
+of how a scheme works.
+
+**The product follows from the tree's law.** `product_of_tree` proves that
+the multiplier computes `a * b` given only that its tree's two output rows
+add up to its input rows. The matrix and the tree are not unfolded: the
+matrix is known by the theorem above, the tree by its law, and the adder is
+`+`.
+
+| Proved | Sizes | Time |
+| --- | --- | --- |
+| Rows add up to the product: `CompactRectSignExtension` in radix 2, 4, 8 and 16, signed and not, with either operand the wider; `BruteSignExtension` and `StopBitsSignExtension` in radix 4 | 8 by 8 to 16 by 16 and 12 by 20 | about 10 s each |
+| `CompressionTreeMultiplier` computes the product, with the tree's law proved by `bv_decide` | 6 and 12 bits signed, 8 bits unsigned | 3 to 15 s |
+| `CompressionTreeMultiplier` computes the product of any tree that keeps the sum of its rows | 16 bits unsigned, 32 bits signed | 15 s, 2 minutes |
+
+Above 12 bits `bv_decide` does not prove the tree's law (not in ten minutes
+at 16 bits), so there the theorem is stated for any tree that keeps the sum,
+and that this tree does is what its
+[certificate](#compression-trees) says, checked in the same test. That one
+step is checked in Dart, not by Lean, at those sizes: the record of a tree
+is tied to the hardware in Lean only up to 27 input bits.
+
+A scheme that is wrong for its operands is refused before any proof is
+written, and by Lean when asked directly. `CompactSignExtension` with a
+signed multiplier wider than the multiplicand is such a one: of a 4 by 7 bit
+multiplier, a quarter of the products are wrong, and `bv_decide` gives one.
+
 ## ROHD-HCL arithmetic
 
 `test/formal/hcl/lean_hcl_arithmetic_test.dart` and
@@ -499,6 +556,8 @@ of that for a list of components in one Lean build.
 | `UnsignedAddWithOverflow`, `UnsignedMulWithOverflow` | width 4, each result width | truncated result and whether bits were lost |
 | `AbsoluteValue`, `Log2Ceil`, `CeilDivide` | widths 4 and 8 or 16 | `magnitudeWide`, `isLog2Ceil`, `isCeilDivide` |
 | `NativeMultiplier`, `CompressionTreeMultiplier` (radix 2 and 4, signed) | widths 4, 6 | the product of the extended operands |
+| `CompressionTreeMultiplier` [from its parts](#multipliers-from-their-parts) | 6, 8 and 12 bits; 16 and 32 bits given the tree's certificate | the product of the extended operands |
+| `PartialProduct` rows in radix 2, 4, 8 and 16 with three sign extension schemes | to 16 by 16 and 12 by 20, and 32 by 32 inside a multiplier | the rows add up to the product |
 | `FloatingPointAdderSinglePath`, `FloatingPointAdderDualPath` | every rounding mode at E2M3 or E3M2; E3M3, E3M4, E4M3, E5M2; a wider result mantissa; equal to each other at E5M10 | `FP.add` |
 | `FloatingPointMultiplierSimple` | every rounding mode at E3M3; E4M5 into E3M2 | `FP.mul` |
 | `FloatingPointConverter` | every rounding mode E4M6 to E3M4; narrower, wider, equal | `FP.convert` |
@@ -1241,7 +1300,9 @@ specification for formats of up to about ten bits; see
 [Where a proof replaces a simulation](#where-a-proof-replaces-a-simulation)
 for what larger instances cost. Two limits are firm. Multiplier equivalence
 grows quickly: a radix-4 compression-tree multiplier is proved equal to the
-product at 8 bits in 19 seconds and not at 10 bits in 200. And every proof
+product at 8 bits in 19 seconds and not at 10 bits in 200, which is why a
+multiplier is proved [from its parts](#multipliers-from-their-parts)
+instead. And every proof
 is of one instance: symbolic widths cover only operations that are the same
 at every width, so arithmetic built bit by bit (Booth encoders and their
 partial products) is proved width by width. Prefix networks and compression
