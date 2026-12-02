@@ -3,7 +3,7 @@
 Development plan; use the [component guide](../README.md) for lasting usage
 documentation and [contribution guidance](../../CONTRIBUTING.md) for workflow.
 
-**Branch:** `hcl-ready-valid`  
+**Branch:** `hcl-ready-valid`, delivered with P05 on `hcl-ready-valid-credit`  
 **Requires:** `main` (merged P00 foundation), `P01`, `P02`, `P03`
 
 Use this family when a producer and consumer share a clock and the producer
@@ -25,6 +25,17 @@ and `FifoCoreFunctor`. P04 wrappers such as `ReadyValidQueue` and
 `ReadyValidAsyncFifo` reuse that backing; they do not add separate transport
 implementations.
 
+## Cores and shells
+
+The `flow_control/control` modules in the catalog are protocol-neutral action
+cores. `ReadyValidCountedQueue`, `ReadyValidStorageQueue`,
+`ReadyValidQueueBank`, `ReadyValidRamLifo`, `ReadyValidFramedResourceOwner`,
+and `ReadyValidRecoveryBarrier` are shells that attach ready/valid boundaries
+to them; see [cores and their shells](../components/protocol_composition.md#cores-and-their-shells).
+
+`ReadyValidResponseRetirementGate` and `ReadyValidFifoIdTracker` are delivered
+with P08, and `ReadyValidInOrderWriteCoalescingBuffer` with P07.
+
 ## Start here
 
 - [Ready/Valid guide](../components/ready_valid.md)
@@ -43,14 +54,13 @@ The partition is the authoritative ownership inventory. This table lists the cur
 | `flow_control/ready-valid/adapters` | `ReadyOnlyToReadyValidAdapter`, `ReadyValidBufferedMetadataAdapter`, `ReadyValidMetadataAdapter`, `ReadyValidToValidOnlyAdapter`, `ValidOnlyToReadyValidDropAdapter` |
 | `flow_control/ready-valid/buffers` | `ReadyValidSkidBuffer` |
 | `flow_control/ready-valid/cdc` | `ReadyValidAsyncFifo` |
-| `flow_control/ready-valid/control` | `ReadyValidFramedResourceOwner`, `ReadyValidOrderedChannelGate`, `ReadyValidOutstandingWindow`, `ReadyValidQuiesceGate`, `ReadyValidRecoveryBarrier`, `ReadyValidResponseRetirementGate` |
+| `flow_control/ready-valid/control` | `ReadyValidFramedResourceOwner`, `ReadyValidOrderedChannelGate`, `ReadyValidOutstandingWindow`, `ReadyValidQuiesceGate`, `ReadyValidRecoveryBarrier` |
 | `flow_control/ready-valid/payloads` | `CompactedLaneRetentionBuffer` |
-| `flow_control/ready-valid/queues` | `ReadyValidCountedQueue`, `ReadyValidFifo`, `ReadyValidFifoIdTracker`, `ReadyValidQueueBank`, `ReadyValidStorageQueue`, `ReadyValidSynchronousPrefetchedCountedQueue`, `ReadyValidThermometerPopFifo` |
+| `flow_control/ready-valid/queues` | `ReadyValidCountedQueue`, `ReadyValidFifo`, `ReadyValidQueueBank`, `ReadyValidStorageQueue`, `ReadyValidSynchronousPrefetchedCountedQueue`, `ReadyValidThermometerPopFifo` |
 | `flow_control/ready-valid/routing` | `ReadyValidBroadcastFork`, `ReadyValidCrossbar`, `ReadyValidDemux`, `ReadyValidFrameLockingRoundRobinMux`, `ReadyValidFrameSwitch`, `ReadyValidJoin`, `ReadyValidPolicyMux`, `ReadyValidPriorityMux`, `ReadyValidRoundRobinMux`, `ReadyValidSelectiveFork`, `ReadyValidSwitch` |
 | `flow_control/ready-valid/stacks` | `ReadyValidLifo`, `ReadyValidRamLifo` |
 | `flow_control/storage` | `Lifo` |
 | `flow_control/ready-valid/transport` | `ValidOnlyDelay` |
-| `memory/access` | `ReadyValidInOrderWriteCoalescingBuffer` |
 | `memory/associative` | `ReadyValidAssociativeInvalidator`, `ReadyValidAssociativeMemory`, `SramScanAssociativeMemory` |
 | `inference/memory` | `KvCacheBlockTable` |
 | `inference/routing` | `ReadyValidTensorTileMulticast`, `ReadyValidTensorTileTranspose` |

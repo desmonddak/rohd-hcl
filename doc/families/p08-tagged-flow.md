@@ -41,8 +41,8 @@ The partition is the authoritative ownership inventory. This table lists the cur
 
 | Source subfamily | Module types |
 | --- | --- |
-| `flow_control/ready-valid/control` | `ReadyValidBufferedResponseRetirement` |
-| `flow_control/ready-valid/queues` | `ReadyValidCachedHeadSharedMultiQueue`, `ReadyValidSharedMultiQueue`, `ReadyValidSynchronousCachedHeadSharedMultiQueue` |
+| `flow_control/ready-valid/control` | `ReadyValidBufferedResponseRetirement`, `ReadyValidResponseRetirementGate` |
+| `flow_control/ready-valid/queues` | `ReadyValidCachedHeadSharedMultiQueue`, `ReadyValidFifoIdTracker`, `ReadyValidSharedMultiQueue`, `ReadyValidSynchronousCachedHeadSharedMultiQueue` |
 | `flow_control/tagged/allocation` | `BankedIndexPool`, `MultiIndexPool`, `MultiPoolLaneAllocationPlan`, `PrefetchedIndexPool`, `ReadyValidBankedIndexPool`, `ReadyValidIndexPool`, `ReadyValidLaneTagAllocator`, `ReadyValidMultiIndexPool`, `ReadyValidMultiResourceAllocationBoundary`, `ReadyValidPrefetchedIndexPool`, `ReadyValidTagAllocator`, `ReadyValidTagTranslator`, `SharedMultiQueue` |
 | `flow_control/tagged/completion` | `GroupedCompletionTracker`, `MultiRetirementSelector`, `MultiTaggedCompletionTable`, `PreciseCommitEffectGate`, `PreciseStoreCommitBoundary`, `ReadyValidAtomicCommitBoundary`, `ReadyValidCompletionIdentityValidator`, `ReadyValidGroupedCompletionTracker`, `ReadyValidMultiRetirementSelector`, `ReadyValidMultiTaggedCompletionTable`, `ReadyValidOrderWindowRetirementAdapter`, `ReadyValidRetirementSelector`, `ReadyValidTaggedCompletionBuffer`, `RetirementSelector`, `TaggedCompletionBuffer` |
 | `flow_control/tagged/memory` | `ByteMaskedStoreForwarder`, `ConservativeLoadStoreQueue`, `ExternallyAllocatedLoadStoreState`, `LoadStoreQueuePolicy`, `MemoryAddressMatcher`, `MemoryViolationDetector`, `OlderStoreMaskTracker`, `OutOfOrderMemoryRecoveryEpochGuard`, `OutOfOrderMemoryReplayReferenceRelease`, `OutOfOrderMemoryTransportBoundary`, `ReadyValidConservativeLoadStoreQueue`, `ReadyValidExternallyAllocatedLoadStoreState`, `ReadyValidLoadStoreIssueBoundary`, `ReadyValidTaggedReplayBuffer`, `StoreForwardSelector`, `StoreSetPredictor`, `TaggedReplayBuffer` |
