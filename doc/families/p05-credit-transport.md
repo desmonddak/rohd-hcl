@@ -3,8 +3,7 @@
 Development plan; use the [component guide](../README.md) for lasting usage
 documentation and [contribution guidance](../../CONTRIBUTING.md) for workflow.
 
-**Branch:** `hcl-credit-transport`, delivered with P04 on `hcl-ready-valid-credit`  
-**Requires:** `main` (merged P00 foundation), `P01`, `P02`, `P03`, `P04`
+**Status:** Merged into `main` with P03 and P04 in #355; `CreditCarrySaveMultiplier` is on `hcl-p03-p05-followups`.
 
 Use this family when capacity must be provisioned ahead of a transfer or a same-cycle ready path is not appropriate. Credit components make capacity, ownership, return timing, and cross-protocol conversion explicit.
 
@@ -19,8 +18,10 @@ Use this family when capacity must be provisioned ahead of a transfer or a same-
 `TokenBucket` is the protocol-neutral accounting core beneath
 `ReadyValidTokenBucket`. `CreditIngressAttachmentPolicy` and
 `CreditEgressAttachmentPolicy` attach any action core to a credited boundary;
-see [cores and their shells](../components/protocol_composition.md#cores-and-their-shells).
-`CreditCarrySaveMultiplier` is planned and not yet implemented.
+see [cores and their shells](../components/protocol_composition.md#transport-cores-and-their-shells).
+`CreditCarrySaveMultiplier` reuses the stallable multiply datapath and credit
+attachments. Operand credits return on dispatch from reserved pair slots;
+product credits account independently for slots at the receiver.
 
 ## Start here
 

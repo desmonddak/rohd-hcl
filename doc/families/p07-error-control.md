@@ -3,10 +3,18 @@
 Development plan; use the [component guide](../README.md) for lasting usage
 documentation and [contribution guidance](../../CONTRIBUTING.md) for workflow.
 
-**Branch:** `hcl-error-control`  
-**Requires:** `main` (merged P00 foundation), `P01`, `P02`, `P03`, `P04`, `P06`
+**Status:** Merged into `main` in [intel/rohd-hcl#360](https://github.com/intel/rohd-hcl/pull/360) (`d02671983`).
+
+**Delivery branch:** `hcl-error-control`. The delivery builds on the P00–P04 and P06 baseline.
 
 Use this family when a stored or transmitted payload needs detection, correction, erasure handling, or decode status. It contains protection codes, BCH, Reed-Solomon, LDPC, CRC, and protected-memory control.
+
+The merged delivery separates clocked BCH and LDPC engines from
+ready/valid via `ReadyValidCodecEngineShell` and the existing attachment
+policies. See the [engine and shell inventory](../components/ecc.md#engines-and-transport).
+APB5 parity adapters are P09-owned consumers of P07 grouped parity.
+The [P04 write coalescer](./p04-ready-valid.md) uses the merged
+`ProtectedMemoryWriteMerger` but was not part of the P07 delivery.
 
 ## Choosing components
 
@@ -26,11 +34,12 @@ The partition is the authoritative ownership inventory. This table lists the cur
 
 | Source subfamily | Module types |
 | --- | --- |
-| `error_control/bch` | `BchBerlekampMassey`, `BchChienSearch`, `BchCorrectionStage`, `BchEncoder`, `BchGeneralDecoder`, `BchGeneralPipelinedDecoder`, `BchIterativeEncoder`, `BchPipelinedDecoder`, `BchReadyValidDecoder`, `BchSingleErrorDecoder`, `BchSyndromeCalculator`, `BchTwoErrorDecoder`, `BchTwoErrorLocator`, `BchTwoErrorPipelinedDecoder` |
+| `error_control/bch` | `BchBerlekampMassey`, `BchChienSearch`, `BchCorrectionStage`, `BchEncoder`, `BchEncoderCore`, `BchGeneralDecoder`, `BchGeneralPipelinedDecoder`, `BchGeneralPipelinedDecoderCore`, `BchIterativeEncoder`, `BchIterativeEncoderCore`, `BchPipelinedDecoder`, `BchPipelinedDecoderCore`, `BchReadyValidDecoder`, `BchSingleErrorDecoder`, `BchSyndromeCalculator`, `BchTwoErrorDecoder`, `BchTwoErrorLocator`, `BchTwoErrorPipelinedDecoder`, `BchTwoErrorPipelinedDecoderCore` |
 | `error_control/crc` | `ParallelCrc`, `SerialCrc` |
-| `error_control/ldpc` | `LdpcEncoder`, `LdpcMinSumCheckNode`, `LdpcMinSumDecoder`, `LdpcReadyValidEncoder`, `LdpcSyndromeCalculator`, `QcLdpcBankedDecoderState`, `QcLdpcLayeredMinSumDecoder`, `QcLdpcMemoryLayeredMinSumDecoder`, `QcLdpcTriangularEncoder`, `StorageLdpcPageDecoderAssembler`, `StorageLdpcPageEncoder`, `StorageLdpcReliabilityMonitor`, `StorageLdpcRetryController` |
-| `error_control/protection` | `ErrorCheckingReceiver`, `ErrorCheckingTransmitter`, `GroupedParityReceiver`, `GroupedParityTransmitter`, `HammingEccReceiver`, `HammingEccTransmitter`, `HsiaoEccReceiver`, `HsiaoEccTransmitter`, `LaneReliabilitySummary`, `ParityReceiver`, `ParityTransmitter`, `ReadyValidHammingEccAdapter`, `ReadyValidPackedLaneHammingAdapter`, `XorErrorInjector` |
+| `error_control/ldpc` | `LdpcDecoderCore`, `LdpcEncoder`, `LdpcMinSumCheckNode`, `LdpcMinSumDecoder`, `LdpcMinSumDecoderCore`, `LdpcReadyValidEncoder`, `LdpcSyndromeCalculator`, `QcLdpcBankedDecoderState`, `QcLdpcLayeredMinSumDecoder`, `QcLdpcLayeredMinSumDecoderCore`, `QcLdpcMemoryLayeredMinSumDecoder`, `QcLdpcMemoryLayeredMinSumDecoderCore`, `QcLdpcTriangularEncoder`, `StorageLdpcPageDecoderAssembler`, `StorageLdpcPageEncoder`, `StorageLdpcReliabilityMonitor`, `StorageLdpcRetryController` |
+| `error_control/protection` | `CodecEngine`, `ErrorCheckingReceiver`, `ErrorCheckingTransmitter`, `GroupedParityReceiver`, `GroupedParityTransmitter`, `HammingEccReceiver`, `HammingEccTransmitter`, `HsiaoEccReceiver`, `HsiaoEccTransmitter`, `LaneReliabilitySummary`, `ParityReceiver`, `ParityTransmitter`, `ReadyValidHammingEccAdapter`, `ReadyValidPackedLaneHammingAdapter`, `XorErrorInjector` |
 | `error_control/reed-solomon` | `ReadyValidReedSolomonEccAdapter`, `ReedSolomonBerlekampMassey`, `ReedSolomonChienSearch`, `ReedSolomonCombinedLocator`, `ReedSolomonCorrection`, `ReedSolomonDecoder`, `ReedSolomonEncoder`, `ReedSolomonErasureDecoder`, `ReedSolomonErasureLocator`, `ReedSolomonErasureReadyValidDecoder`, `ReedSolomonForneyMagnitude`, `ReedSolomonModifiedSyndrome`, `ReedSolomonReadyValidDecoder`, `ReedSolomonReadyValidEncoder`, `ReedSolomonSyndromeCalculator` |
+| `flow_control/ready-valid/adapters` | `ReadyValidCodecEngineShell` |
 | `memory/protection` | `ProtectedMemoryRmwController`, `ProtectedMemoryWriteMerger`, `ProtectedSynchronousMemory` |
 
 ## Updating This Plan

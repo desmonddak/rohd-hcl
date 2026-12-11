@@ -3,8 +3,9 @@
 Development plan; use the [component guide](../README.md) for lasting usage
 documentation and [contribution guidance](../../CONTRIBUTING.md) for workflow.
 
-**Branch:** `hcl-dataflow`  
-**Requires:** `main` (merged P00 foundation), `P01`, `P02`, `P03`, `P04`, `P05`
+**Status:** Merged into `main` with P08 from `hcl-dataflow-tagged`.
+
+**Requires:** `main` (merged P00 through P05)
 
 Use this family to reshape, order, select, reduce, packetize, or serialize data. P02 carries the narrow layout and serialization closure needed by inference; P06 owns the remaining general dataflow family.
 
@@ -16,6 +17,7 @@ Use this family to reshape, order, select, reduce, packetize, or serialize data.
 
 ## Start here
 
+- [Layout and framing guide](../components/layout.md)
 - [Serialization guide](../components/serialization.md)
 - [Protocol composition guide](../components/protocol_composition.md)
 - [Dataflow source](../../lib/src/dataflow/)

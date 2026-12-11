@@ -3,20 +3,25 @@
 Development plan; use the [component guide](../README.md) for lasting usage
 documentation and [contribution guidance](../../CONTRIBUTING.md) for workflow.
 
-**Branch:** `hcl-memory-models`  
-**Requires:** `main`, which includes P00, P01, and P02.
+**Status:** Merged into `main` with P04 and P05 in #355; the bounded-probe CAM follow-up is on `hcl-p03-p05-followups`.
 
 ## Delivery status
 
-The standalone delivery branch `hcl-memory-models` starts from `origin/main`
-(`72bf5051d`) and contains every P03 module with its focused regressions,
-public exports, and memory documentation. It has no dependency on a later
-family. To keep that boundary:
+The P03 memory work was merged into `main` together with P04 and P05. The
+partition records the delivered components and the `HashTableCamModel`
+follow-up. The new reference models bounded placement and insertion failure
+rather than duplicating the generic associative lookup model. Key boundaries are:
 
-- `SramScanAssociativeMemoryCore`, `AssociativeInvalidator`, and
-  `KvCacheBlockTableCore` are protocol-neutral action cores. Their ready/valid
-  shells (`SramScanAssociativeMemory`, `ReadyValidAssociativeInvalidator`,
-  `KvCacheBlockTable`) belong to P04 and wrap the cores.
+- A memory core keeps the plain name and its shell is named for its protocol.
+  `MemoryIndexAllocator`, `FreeIndexQueue`, `MemoryPortArbiter`,
+  `SramScanAssociativeMemory`, `AssociativeInvalidator`, and
+  `KvCacheBlockTable` are protocol-neutral action cores, and P03 carries the
+  `ReadyValid…` shell of each. The shells attach their boundaries with the
+  ready/valid attachment policies; see the
+  [combined P04/P05 delivery](../communication/module_branch_plan.md#p04-and-p05-combined-delivery)
+  for the names these replaced. The action that consumes a core's result is
+  a `StaticOrRuntimeParameter`, so a scheduled consumer generates a core
+  without retention.
 - `InFlightWindowCore`, `TagRelease`, the `IndexAllocator` contract, and
   `ProtectedPartialWritePolicy` moved into P03 because P03 modules need them;
   their former libraries on this branch re-export them.
@@ -24,12 +29,13 @@ family. To keep that boundary:
   `MemoryBankAdmission` and `BankedSynchronousMemory`.
 - Model-backed FIFO storage, its behavioral exports and images, its benchmark
   cases, and the benchmark report are delivered with the other memory backings.
-  Ready/valid and credit FIFO wrappers remain with P04 and P05.
+  Ready/valid and credit FIFO wrappers are owned by P04 and P05 and were
+  merged in the same delivery.
 - The P02 review patterns apply: synchronous memories and their adapters keep
   a declared word schema with widths derived from ports, payloads sharing
   storage or selection are checked pairwise at construction, definition names
-  use `schemaQualifiedDefinitionName`, and `MemoryPortArbiter`,
-  `MemoryIndexAllocator`, and `FreeIndexQueue` wrap protocol-neutral cores.
+  use `schemaQualifiedDefinitionName`, and the memory shells wrap
+  protocol-neutral cores.
   Their configurators are registered with an action-core or ready/valid
   `ConfiguratorBoundary`, and native SystemC harness tests are gated by
   `canRunSystemC` so the Native Backends job selects them.
@@ -71,12 +77,12 @@ retained as a `Baseline` dependency reference, not a new P03 implementation.
 ## Imported memory-model extensions
 
 The reusable memory-modeling changes from `ooo_experiments` at `470f9758c`
-are included in `communication-components`, not in `P01_compute`.
+are included in the merged P03 baseline, not in `P01_compute`.
 They extend the existing foundation instead of adding parallel memory engines:
 
 - finite register-file and synchronous-memory behavioral Verilog/SystemC
   backends, portable sparse storage, and storage/execution images;
-- implementation-independent `CsrBlockBinding` and `CsrSoftwareBlock`, with
+- implementation-independent `CsrBlockBinding` and `CsrBlockModel`, with
   frontdoor/backdoor behavior and portable CSR state;
 - parallel associative and concurrent behavioral-cache backend/image support;
 - explicit sparse backing choices for generalized multi-port, true-dual-port,
@@ -88,8 +94,8 @@ supported backend. Behavioral Verilog is simulation-only, and SystemC support
 does not automatically imply behavioral Verilog or whole-hierarchy support.
 The concurrent behavioral cache is not a cycle-equivalent replacement for
 every cache controller. FIFO payload backing is part of this P03 shared scope;
-FIFO transport wrappers and tagged-control consumers remain P04, P05, and P08
-work.
+FIFO transport wrappers belong to P04 and P05; tagged-control consumers remain
+P08 work.
 
 ## Start here
 
@@ -105,17 +111,20 @@ The partition is the authoritative ownership inventory. This table lists the cur
 
 | Source subfamily | Module types |
 | --- | --- |
-| `memory/access` | `BankAddressMapper`, `IndexedMemoryWriteBypass`, `MemoryBankAdmission`, `MemoryFrontBuffer`, `MemoryPortArbiter`, `OutstandingRequestLimiter`, `ReadResponseBuffer`, `ReadResponseTracker` |
-| `memory/allocation` | `FreeIndexQueue`, `MemoryIndexAllocator` |
-| `memory/associative` | `AssociativeInvalidator`, `ExternalAssociativeMemory`, `SramScanAssociativeMemoryCore`, `SynchronousParallelAssociativeMemory` |
+| `memory/access` | `BankAddressMapper`, `IndexedMemoryWriteBypass`, `MemoryBankAdmission`, `MemoryFrontBuffer`, `MemoryPortArbiter`, `OutstandingRequestLimiter`, `ReadyValidMemoryPortArbiter`, `ReadResponseBuffer`, `ReadResponseTracker` |
+| `memory/allocation` | `FreeIndexQueue`, `MemoryIndexAllocator`, `ReadyValidFreeIndexQueue`, `ReadyValidMemoryIndexAllocator` |
+| `memory/associative` | `AssociativeInvalidator`, `ExternalAssociativeMemory`, `ReadyValidAssociativeInvalidator`, `ReadyValidAssociativeMemory`, `ReadyValidSramScanAssociativeMemory`, `SramScanAssociativeMemory`, `SynchronousParallelAssociativeMemory` |
 | `memory/associative` (P00 baseline) | `AssociativeMatchSelector` |
 | `flow_control/control` | `InFlightWindowCore` |
-| `memory/cache` | `HeadMetadataCache`, `KvCacheBlockTableCore`, `SetAssociativeCacheSidecars` |
+| `memory/cache` | `HeadMetadataCache`, `KvCacheBlockTable`, `ReadyValidKvCacheBlockTable`, `SetAssociativeCacheSidecars` |
 | `memory/contracts` | `SynchronousMemory`, `SynchronousRegisterFile` |
-| `memory/csr` | `CsrSoftwareBlock` (constructed through `CsrBlockBinding`) |
+| `memory/csr` | `CsrBlockModel` (constructed through `CsrBlockBinding`) |
 | `memory/sequential` | `CircularWindowPayloadMemory`, `SlidingWindow`, `TappedDelayLine` |
 | `memory/storage` | `BankedSynchronousMemory`, `ExternalRegisterFile`, `MultiPortSynchronousMemory`, `SynchronousReadOnlyMemory`, `TrueDualPortSynchronousMemory` |
-| `models/memory` | `HashTableCamModel`, `SynchronousMemoryModelFunctor` |
+| `models/memory` | `HashTableCamModel` (bounded-probe Dart reference on the follow-up branch) |
+
+`synchronousMemoryModelFunctor` is a shared backing-selection functor, not a
+Module; it is recorded separately in the partition.
 
 ## Updating This Plan
 

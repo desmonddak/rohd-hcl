@@ -91,6 +91,7 @@ Before adding a component:
 
 Each catalog row identifies a concrete protocol-bound module and its public
 boundary. Keep the catalog synchronized with the
-[module branch partition](./module_branch_partition.csv). The catalog is an
-inventory and selection aid; the [family guides](../families/README.md)
-explain how to use the components.
+[module branch partition](./module_branch_partition.csv). The
+[branch plan](./module_branch_plan.md#remaining-work) tracks which wrappers
+still need delivery or qualification. For usage, see the
+[component guide](../README.md).

@@ -1,8 +1,6 @@
 # P01: Compute Primitives (Development Plan)
 
-**Branch:** `P01_compute` (`hcl-compute-primitives` delivery family)
-
-**Requires:** `main` (merged foundation)
+**Status:** Merged into `main` (`P01_compute`, `hcl-compute-primitives` delivery family).
 
 This page tracks development scope, not the permanent component hierarchy.
 Usage guidance from the `P01_compute` plan at `c5a80bb5f` is integrated into the

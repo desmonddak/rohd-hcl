@@ -8,9 +8,9 @@ documentation and [contribution guidance](../../CONTRIBUTING.md) for workflow.
 Use this family for fixed-point attention, tensor movement, scratchpads,
 tiling, multicast, layout transforms, and vector reductions. Inference cores
 select backing functors from the merged main foundation (P00) or expose
-protocol-neutral actions; P03 memory extensions and P04 transport shells
-remain outside this branch. The delivery branch starts from `main`, which
-already includes P00 and P01.
+protocol-neutral actions. The original delivery branch started from `main`
+with P00 and P01; P03 memory extensions and P04 transport shells have since
+also been merged into `main`.
 
 ## Delivery notes
 

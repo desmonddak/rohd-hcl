@@ -3,8 +3,7 @@
 Development plan; use the [component guide](../README.md) for lasting usage
 documentation and [contribution guidance](../../CONTRIBUTING.md) for workflow.
 
-**Branch:** `hcl-ready-valid`, delivered with P05 on `hcl-ready-valid-credit`  
-**Requires:** `main` (merged P00 foundation), `P01`, `P02`, `P03`
+**Status:** Merged into `main` with P03 and P05 in #355. The write-coalescing follow-up merged in [intel/rohd-hcl#362](https://github.com/intel/rohd-hcl/pull/362). The compatible `ReadyValidTensorTileMulticast` alias is on `hcl-p03-p05-followups`.
 
 Use this family when a producer and consumer share a clock and the producer
 must be backpressured by the consumer. P00 provides the base Ready/Valid
@@ -31,10 +30,14 @@ The `flow_control/control` modules in the catalog are protocol-neutral action
 cores. `ReadyValidCountedQueue`, `ReadyValidStorageQueue`,
 `ReadyValidQueueBank`, `ReadyValidRamLifo`, `ReadyValidFramedResourceOwner`,
 and `ReadyValidRecoveryBarrier` are shells that attach ready/valid boundaries
-to them; see [cores and their shells](../components/protocol_composition.md#cores-and-their-shells).
+to them; see [cores and their shells](../components/protocol_composition.md#transport-cores-and-their-shells).
 
 `ReadyValidResponseRetirementGate` and `ReadyValidFifoIdTracker` are delivered
-with P08, and `ReadyValidInOrderWriteCoalescingBuffer` with P07.
+with P08. The ready/valid shells of the memory cores are delivered with P03.
+The `write_coalescing` branch delivered `InOrderWriteCoalescingBuffer` and
+its `ReadyValidInOrderWriteCoalescingBuffer` shell. The core uses P07's
+masked write merger; the shell uses the shared directional attachments. See the
+[write coalescing contract](../components/memory.md#in-order-write-coalescing).
 
 ## Start here
 
@@ -61,9 +64,8 @@ The partition is the authoritative ownership inventory. This table lists the cur
 | `flow_control/ready-valid/stacks` | `ReadyValidLifo`, `ReadyValidRamLifo` |
 | `flow_control/storage` | `Lifo` |
 | `flow_control/ready-valid/transport` | `ValidOnlyDelay` |
-| `memory/associative` | `ReadyValidAssociativeInvalidator`, `ReadyValidAssociativeMemory`, `SramScanAssociativeMemory` |
-| `inference/memory` | `KvCacheBlockTable` |
-| `inference/routing` | `ReadyValidTensorTileMulticast`, `ReadyValidTensorTileTranspose` |
+| `inference/routing` | `ReadyValidTensorTileMulticast` (alias of `TensorTileMulticast`), `ReadyValidTensorTileTranspose` |
+| `memory/access` | `InOrderWriteCoalescingBuffer`, `ReadyValidInOrderWriteCoalescingBuffer` |
 
 ## Updating This Plan
 
