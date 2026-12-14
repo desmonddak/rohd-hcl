@@ -3,7 +3,7 @@
 Development plan; use the [component guide](../README.md) for lasting usage
 documentation and [contribution guidance](../../CONTRIBUTING.md) for workflow.
 
-**Status:** Merged into `main` with P04 and P05 in #355; the bounded-probe CAM follow-up is on `hcl-p03-p05-followups`.
+**Status:** Merged into `main` with P04 and P05 in #355; the bounded-probe CAM and nonblocking cache followed in #364.
 
 ## Delivery status
 
@@ -33,12 +33,17 @@ rather than duplicating the generic associative lookup model. Key boundaries are
   merged in the same delivery.
 - The P02 review patterns apply: synchronous memories and their adapters keep
   a declared word schema with widths derived from ports, payloads sharing
-  storage or selection are checked pairwise at construction, definition names
-  use `schemaQualifiedDefinitionName`, and the memory shells wrap
-  protocol-neutral cores.
+  storage or selection are checked pairwise at construction, RTL definition
+  labels identify relevant hardware choices rather than serialized schemas,
+  and the memory shells wrap protocol-neutral cores.
   Their configurators are registered with an action-core or ready/valid
   `ConfiguratorBoundary`, and native SystemC harness tests are gated by
   `canRunSystemC` so the Native Backends job selects them.
+- `NonblockingCache` and `CacheMissRefillTable` implement a single-client
+  hit-under-miss cache and tagged refill tracking. Same-line misses merge up
+  to a configured bound; responses can overtake. These experimental components
+  do not implement coherence or a multi-client fabric. See the
+  [nonblocking cache contract](../components/associative_memory.md#nonblocking-transactional-cache).
 
 Use this family when a design extends the P00 memory foundation with a new
 addressed-storage policy, memory access composition, specialized backing, or
@@ -116,12 +121,12 @@ The partition is the authoritative ownership inventory. This table lists the cur
 | `memory/associative` | `AssociativeInvalidator`, `ExternalAssociativeMemory`, `ReadyValidAssociativeInvalidator`, `ReadyValidAssociativeMemory`, `ReadyValidSramScanAssociativeMemory`, `SramScanAssociativeMemory`, `SynchronousParallelAssociativeMemory` |
 | `memory/associative` (P00 baseline) | `AssociativeMatchSelector` |
 | `flow_control/control` | `InFlightWindowCore` |
-| `memory/cache` | `HeadMetadataCache`, `KvCacheBlockTable`, `ReadyValidKvCacheBlockTable`, `SetAssociativeCacheSidecars` |
+| `memory/cache` | `CacheMissRefillTable`, `HeadMetadataCache`, `KvCacheBlockTable`, `NonblockingCache`, `ReadyValidKvCacheBlockTable`, `SetAssociativeCacheSidecars` |
 | `memory/contracts` | `SynchronousMemory`, `SynchronousRegisterFile` |
 | `memory/csr` | `CsrBlockModel` (constructed through `CsrBlockBinding`) |
 | `memory/sequential` | `CircularWindowPayloadMemory`, `SlidingWindow`, `TappedDelayLine` |
 | `memory/storage` | `BankedSynchronousMemory`, `ExternalRegisterFile`, `MultiPortSynchronousMemory`, `SynchronousReadOnlyMemory`, `TrueDualPortSynchronousMemory` |
-| `models/memory` | `HashTableCamModel` (bounded-probe Dart reference on the follow-up branch) |
+| `models/memory` | `HashTableCamModel` (bounded-probe Dart reference) |
 
 `synchronousMemoryModelFunctor` is a shared backing-selection functor, not a
 Module; it is recorded separately in the partition.

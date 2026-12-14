@@ -23,7 +23,8 @@ focused simulation and Icarus compile regression.
 Main now requires ROHD 0.7.6 and deprecates the superseded payload comparison
 helpers. Later-family components still using those helpers should migrate to
 the ROHD APIs while preserving renamed-clone and packed-bridge semantics.
-Keep HCL-specific protocol policies and generated layout identities in HCL.
+Keep HCL-specific protocol policies in HCL; generated RTL labels identify
+relevant hardware choices, not payload schemas.
 
 ## Choosing components
 

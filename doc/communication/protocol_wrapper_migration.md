@@ -92,6 +92,6 @@ Before adding a component:
 Each catalog row identifies a concrete protocol-bound module and its public
 boundary. Keep the catalog synchronized with the
 [module branch partition](./module_branch_partition.csv). The
-[branch plan](./module_branch_plan.md#remaining-work) tracks which wrappers
-still need delivery or qualification. For usage, see the
+[branch plan](./module_branch_plan.md#remaining-work) tracks remaining
+candidates and qualification limits. For usage, see the
 [component guide](../README.md).

@@ -3,7 +3,7 @@
 Development plan; use the [component guide](../README.md) for lasting usage
 documentation and [contribution guidance](../../CONTRIBUTING.md) for workflow.
 
-**Status:** Merged into `main` with P03 and P04 in #355; `CreditCarrySaveMultiplier` is on `hcl-p03-p05-followups`.
+**Status:** Merged into `main` with P03 and P04 in #355; `CreditCarrySaveMultiplier` followed in #364.
 
 Use this family when capacity must be provisioned ahead of a transfer or a same-cycle ready path is not appropriate. Credit components make capacity, ownership, return timing, and cross-protocol conversion explicit.
 

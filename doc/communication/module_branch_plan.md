@@ -6,68 +6,66 @@ Use the [component guide and index](../README.md) for usage and
 
 ROHD-HCL is delivered as a dependency-ordered set of component families built
 on the foundation already merged into `main`. See [what remains](#remaining-work)
-for the next delivery and the work that does not block it.
+for the remaining candidates and qualification gaps.
 Each branch owns one coherent public responsibility, its direct dependencies,
 focused tests, public exports, component configuration, and documentation.
 This keeps a branch reviewable without separating a component from the
 contracts required to use it.
 
 The [module branch partition](./module_branch_partition.csv) is the
-authoritative row-level inventory. It contains 503 assigned module rows,
-19 shared-scope records, and three deferred module rows. Family assignments
+authoritative row-level inventory. It contains 536 assigned module rows,
+19 shared-scope records, and two deferred module rows. Family assignments
 include existing baseline components; they are not counts of new introductions.
 The [family development plans](../families/README.md) track delivery scope and
 link to permanent topic documentation.
 
 ## Current checkpoint
 
-`communication-components` is rebased onto Intel `main` at `720423f2d`.
-The P00–P08 baseline includes P07 error control from
+This comparison uses `origin/main` at `754f3bfc7`. P00–P09 are delivered,
+including P07 error control from
 [intel/rohd-hcl#360](https://github.com/intel/rohd-hcl/pull/360) and the P04
 write-coalescing core and ready/valid shell from
 [intel/rohd-hcl#362](https://github.com/intel/rohd-hcl/pull/362). The P09
 protocol verification delivery from
 [intel/rohd-hcl#359](https://github.com/intel/rohd-hcl/pull/359) and the
-APB5 parity and AXI5 follow-ups delivered with P07 are also inherited.
+APB5 parity and AXI5 follow-ups delivered with P07 are also inherited. P09
+fabric and NoC components merged in #363, the P03–P05 follow-ups and
+nonblocking cache merged in #364, and definition naming was updated in #365.
 The [experiment memory-model migration](#experiment-memory-model-migration)
 is complete in the merged P03/P08 baseline, not an outstanding branch.
 
 | Status | Module rows | Scope |
 | --- | ---: | --- |
-| Merged baseline | 490 | P00–P08 except three planned entries, plus six P09 endpoints and parity adapters |
-| Implemented, not merged | 9 | Six P09 fabric entries and three follow-up assignments on `hcl-p03-p05-followups`, including one compatibility alias |
+| Merged baseline | 532 | Assigned module rows from P00–P09, including the P03–P05 follow-ups and P09 delivery |
 | Planned, no implementation of the named module | 4 | Four P09 topology/configuration entries |
-| Deferred, unassigned | 3 | [Outside the delivery queue](#deferred-inventory) |
+| Deferred, unassigned | 2 | [8b/10b encoder and decoder](#deferred-inventory) |
 
-The first three rows total the 503 assigned module rows. Shared-scope records,
+The first two rows total the 536 assigned module rows. Shared-scope records,
 including verification and integration work, are counted separately.
 
 ## Remaining work
 
-### Next delivery: P09 fabric
+### P09 fabric delivery
 
-`hcl-interfaces-interconnect` is based on Intel `main` at `720423f2d`. Its
-first fabric delivery consists of the ordered router and buffered VOQ
-switch; the local worktree also contains the follow-ups below. For ordinary
+The P09 fabric and NoC work merged in #363. It includes the ordered router and
+buffered VOQ switch, their action cores, and the components below. For ordinary
 destination routing or frame locking, use the existing
 [ready/valid switches](../components/ready_valid.md#routing-and-joining).
-The first delivery adds ownership or scheduling state those switches do not
+The delivered components add ownership or scheduling state those switches do not
 track; it does not redeliver AMBA verification or add a full AXI fabric.
 
-| Component | Reuse evidence on the delivery branch |
+| Component | Reuse evidence |
 | --- | --- |
 | `ReadyValidRequestResponseRouter` | Two clients share a queued target, with independently stalled response consumers. The owner stays attached through the final accepted beat; the tests also cover full-slot replacement and reset. |
 | `ReadyValidVirtualOutputQueueSwitch` | Two destinations share one input. A full output register slice makes the stalled destination ineligible to win a match; the free destination continues transferring, without a direct external ready-to-valid path. |
 
 Three historical test files were restored from
 `safety/communication-components-pre-P00-rebase-20261105` (`0923fc4a1`).
-The delivery branch also contains a new ordered-router Icarus test file and a
-cycle-by-cycle VOQ composition test. The partition records delivery-branch test
-paths. Before merging, run repository CI and confirm the
-[branch completion requirements](#branch-completion-requirements).
+The merged tests include an ordered-router Icarus test and a cycle-by-cycle VOQ
+composition test. The partition records their test paths.
 
-The ordered router now has an action-driven `RequestResponseRouter` core with
-directional attachments in its ready/valid shell. The delivery branch also
+The ordered router has an action-driven `RequestResponseRouter` core with
+directional attachments in its ready/valid shell. The delivery also
 extracts `VirtualOutputQueueSwitch` and `CachedHeadSharedMultiQueueCore`:
 the switch schedules explicit services and the storage contract guarantees
 that a visible head can be dequeued on the same edge. The ready/valid shell
@@ -76,33 +74,38 @@ storage functors. Direct action and synchronous-refill tests accompany the
 existing nested Dart/Icarus stall and flush trace. Refactoring synchronous
 storage itself to a protocol-neutral core remains a separate follow-up.
 
-### Fabric follow-ups in the P09 worktree
+### P09 fabric qualification
 
 | Candidate | Reuse gate |
 | --- | --- |
 | `ReadyValidCountedSpeedupSwitch` | A 2x2 burst with two words per input and output, banked synchronous storage, and continuously ready outputs delivers four ordered words in one active output cycle versus two cycles for `ReadyValidSwitch`. This measures burst output bandwidth, not end-to-end latency, area, sustained throughput, or a stalled workload. Wider endpoints and two memory banks are required. The test also found and fixed incorrect power-of-two invalid-destination diagnostics. |
 | `ReadyValidVirtualChannelRouter` | Two same-clock routers qualify delayed and stalled slot returns and the fix for legacy cancellation epoch wrap. The opt-in `ReadyValidRecoverableVirtualChannelRouter` qualifies partial-packet recovery and VC reuse across three routers and a terminal participant. Broader network traffic, routing, and deadlock freedom remain unqualified. |
-| `DimensionOrderedRouteComputer` | Typed coordinates describe a rectangular mesh and select a physical port X before Y. Focused tests cover local delivery, all neighbor directions, invalid encodings, and one-position axes. |
+| `DimensionOrderedRouteComputer` | Typed coordinates describe a rectangular mesh with XY or YX dimension order. Focused tests cover local delivery, neighbor directions, invalid encodings, and one-position axes. |
 | `MeshRouter` and `ReadyValidMeshRouter` | The action core reuses storage and arbitration. Ready/valid independently attaches ingress and egress. Tests cover two adjacent routers, a turn onto the second dimension, contention, slot conservation, and backpressure, including an Icarus replay. Wormhole ownership and broader topology are separate. |
 
 The [counted comparison](../../test/flow_control/ready_valid/routing/counted_speedup_qualification_test.dart),
 [two-router qualification](../../test/flow_control/ready_valid/routing/virtual_channel_link_qualification_test.dart),
 three-hop recovery, and
 [mesh core and composition tests](../../test/flow_control/ready_valid/routing/mesh_router_test.dart)
-now run from the `P09_interconnect` worktree on `hcl-interfaces-interconnect`.
-The code and qualification are local follow-ups, not commits in the first
-fabric delivery. The umbrella copies are retained, and the six historical
-counted-switch and VC-router test files remain archived.
+are part of the merged P09 delivery. They do not establish network-wide
+deadlock freedom or qualify every traffic pattern.
 
 #### Lightweight action fabrics
 
-The P09 worktree also extracts `Crossbar` and `Switch` beneath the existing
+P09 also extracted `Crossbar` and `Switch` beneath the existing
 ready/valid APIs. `Crossbar` applies a supplied match; `Switch` selects by
 destination and advances arbitration on transfers. A nested Dart/Icarus
 regression composes two switches for request-by-address and reply-by-ID
 traffic, with a credit ingress that returns only freed queue slots. This
 qualifies reusable fabric building blocks without adding a TileLink-specific
-component or requiring a mesh.
+component or requiring a mesh. The merged `RequestResponseFabric` and its
+ready/valid shell provide address-decoded, tagged, single-beat non-coherent
+transactions; they are not AXI or TileLink controllers.
+
+The same delivery includes route candidates and lookahead, table and ring
+routing, mesh and ring networks, packetization, flit width conversion, and
+AXI4-Stream mesh bridges. See the [interconnect guide](../components/interconnect.md#network-on-chip-building-blocks)
+and the partition for their individual sources and tests.
 
 #### VC link recovery contract and qualification
 
@@ -160,8 +163,8 @@ topologies, clock crossings, or network-level deadlock freedom.
 
 ### P03–P05 follow-ups
 
-`hcl-p03-p05-followups` is based on merged `main` and is independent of the
-P09 fabric delivery.
+The three follow-ups merged in #364, along with Confapp/configurator,
+regression, and export updates.
 
 | Owner | Implemented follow-up | Contract and qualification |
 | --- | --- | --- |
@@ -169,15 +172,22 @@ P09 fabric delivery.
 | P04 | `ReadyValidTensorTileMulticast` | A public alias of the existing `TensorTileMulticast` shell; the original spelling, RTL, and `TensorTileMulticastCore` remain unchanged. The nested Icarus test exercises the alias. |
 | P05 | `CreditCarrySaveMultiplier` | One request credit reserves a complete operand-pair slot and returns at dispatch. A distinct product link debits receiver slots. Connected endpoints check credit conservation, same-cycle policies, stalled output, and coordinated reset. |
 
-### Planned after or independently of the fabric delivery
+The same merge delivered experimental `NonblockingCache` and
+`CacheMissRefillTable`. The single-client cache supports hit-under-miss,
+tagged out-of-order refills and bounded same-line merging; it is not a
+coherent or multi-client cache. See the
+[cache contract](../components/associative_memory.md#nonblocking-transactional-cache)
+for eviction, reset, ordering, and backing-store limits.
+
+### Remaining candidates
 
 | Owner | Outstanding work | Prerequisite |
 | --- | --- | --- |
-| P09 | `WormholeRouter` with transport attachments as needed | Reuse the implemented route calculation; define packet ownership separately from the per-beat mesh router. |
-| P09 | `ReadyValidWormholeConcentrator`, `DistributedBarrier`, `SerialConfigurationNetwork` | The candidate gates below identify potential uses; each needs a concrete contract and a demonstrated gap before implementation. None is required for the first fabric delivery. |
+| P09 | `ReadyValidWormholeRouter` or another packet router only if needed | Compare with the delivered VC router's packet ownership and recovery, then define any missing transport or buffering contract. |
+| P09 | `ReadyValidWormholeConcentrator`, `DistributedBarrier`, `SerialConfigurationNetwork` | The candidate gates below identify potential uses; each needs a concrete contract and a demonstrated gap before implementation. |
 
-These items and the [unassigned deferred entries](#deferred-inventory) do not
-gate the next delivery. See the [P09 family plan](../families/p09-interfaces-interconnect.md)
+These items and the [unassigned deferred entries](#deferred-inventory) are
+not part of the merged delivery. See the [P09 family plan](../families/p09-interfaces-interconnect.md)
 for ownership and the merged verification scope.
 
 ### Candidate scope and decision gates
@@ -188,7 +198,7 @@ contract and ownership decision is agreed.
 
 | Candidate | Reuse case and boundary | Decision and verification gate |
 | --- | --- | --- |
-| `WormholeRouter` | Hold route ownership across flits in a protocol-neutral core, reusing dimension-ordered routing and existing frame ownership or VC building blocks. Attach ready/valid or credits independently where a composition needs them. | Specify packet head/tail format, buffering, route lifetime, recovery, and whether VCs are required. Demonstrate a multihop packet with contention and stalls; establish routing and deadlock assumptions separately. |
+| `ReadyValidWormholeRouter` | Packet route and resource ownership across flits. The delivered VC router already provides packet ownership and a recoverable variant; the mesh router instead routes independent beats. | First demonstrate a contract not met by the delivered VC or frame-locked compositions. Specify head/tail format, buffering, recovery, and VC needs; test multihop contention and stalls and establish routing and deadlock assumptions separately. |
 | `ReadyValidWormholeConcentrator` | Merge several local packet sources onto one link while preserving packet boundaries. Start with `ReadyValidFrameLockingRoundRobinMux`. | Add only if actual endpoint adaptation, demultiplexing or credit ownership is missing from existing composition. Define source/destination identity and arbitration; test multi-flit contention, backpressure and reset. |
 | `DistributedBarrier` | Coordinate completion across nodes in a concrete multi-hop topology, distinct from the existing local `RecoveryBarrier`. | Define participants, tree or other topology, epoch identity, duplicate and late messages, release and recovery semantics. Reuse local barrier/transport building blocks; test repeated epochs, skew, stalls and failure/restart policy before proposing an API. |
 | `SerialConfigurationNetwork` | Deliver addressed configuration words to several registered endpoints over a serialized path. Reuse `ScheduledDeserializerEngine` and existing endpoint/CSR contracts. | Define framing, addressing, ordering, response/error behavior and reset/clock assumptions. Add only when an actual configuration protocol and endpoint composition require it; test multiple endpoints, malformed frames, backpressure and recovery. |
@@ -271,14 +281,14 @@ after delivery. See [what remains](#remaining-work) for active branch scope.
 | 00 | `P00` | `main` | Merged foundation | 0 | 12 | ROHD baseline | [P00](../families/p00-foundation.md) |
 | 01 | `P01` | `main` (merged compute) | Arithmetic, binary math, bit operations, encodings, and clocking | 112 | 1 | `P00` | [Compute primitives](../families/p01-compute-primitives.md) |
 | 02 | `P02` | `main` (merged inference) | Inference engines plus the storage, Ready/Valid, and dataflow closure required to use them | 43 | 0 | `P00`, `P01` | [Inference foundation](../families/p02-inference.md) |
-| 03 | `P03` | `main` (merged memory) | Remaining memory, storage, associative state, CSR, and software models | 38 | 4 | `P00`, `P01`, `P02` | [Memory and storage](../families/p03-memory-models.md) |
-| 04 | `P04` | `main` (merged ready/valid) | Remaining Ready/Valid buffers, queues, routing, adapters, arbitration, and control | 52 | 1 | `P00`, `P01`, `P02`, `P03`; `P07` for write coalescing | [Ready/Valid](../families/p04-ready-valid.md) |
+| 03 | `P03` | `main` (merged memory) | Remaining memory, storage, associative state, CSR, and software models | 40 | 4 | `P00`, `P01`, `P02`; `P04` and `P08` for nonblocking cache | [Memory and storage](../families/p03-memory-models.md) |
+| 04 | `P04` | `main` (merged ready/valid) | Remaining Ready/Valid buffers, queues, routing, adapters, arbitration, and control | 54 | 1 | `P00`, `P01`, `P02`, `P03`; `P07` for write coalescing | [Ready/Valid](../families/p04-ready-valid.md) |
 | 05 | `P05` | `main` (merged credit) | Credit accounting, conversion, queues, routing, and CDC | 29 | 0 | `P00`, `P01`, `P02`, `P03`, `P04` | [Credit transport](../families/p05-credit-transport.md) |
 | 06 | `P06` | `main` (merged dataflow) | Remaining layout, ordering, selection, reduction, and serialization | 40 | 0 | `P00`, `P01`, `P02`, `P03`, `P04`, `P05` | [Dataflow](../families/p06-dataflow.md) |
 | 07 | `P07` | `main` (merged error control) | Protection, CRC, BCH, LDPC, Reed-Solomon, and protected memory | 72 | 0 | `P00`, `P01`, `P02`, `P03`, `P04`, `P06` | [Error control](../families/p07-error-control.md) |
-| 08 | `P08` | `main` (merged tagged flow) | Tagged allocation, completion, memory, recovery, scheduling, and state | 101 | 1 | `P00`, `P01`, `P02`, `P03`, `P04`, `P06` | [Tagged flow](../families/p08-tagged-flow.md) |
-| 09 | `P09` | `main` (protocol verification and baseline endpoints); `hcl-interfaces-interconnect` (unmerged fabric delivery and local follow-ups) | AMBA/SPI endpoints, routers, and switches | 16 | 0 | `P00`, `P01`, `P02`, `P03`, `P04`, `P05`, `P08`; `P07` for APB5 parity | [Interfaces and interconnect](../families/p09-interfaces-interconnect.md) |
-| | | | **Assigned total** | **503** | **19** | | |
+| 08 | `P08` | `main` (merged tagged flow) | Tagged allocation, completion, memory, recovery, scheduling, and state | 102 | 1 | `P00`, `P01`, `P02`, `P03`, `P04`, `P06` | [Tagged flow](../families/p08-tagged-flow.md) |
+| 09 | `P09` | `main` (merged verification and fabric); four planned candidates | AMBA/SPI endpoints, routers, and switches | 44 | 0 | `P00`, `P01`, `P02`, `P03`, `P04`, `P05`, `P08`; `P07` for APB5 parity | [Interfaces and interconnect](../families/p09-interfaces-interconnect.md) |
+| | | | **Assigned total** | **536** | **19** | | |
 
 ## P04 and P05 combined delivery
 
@@ -445,8 +455,8 @@ APB5 parity integration over grouped parity and the AXI5 endpoint, scoreboard,
 and wide-packet follow-ups. The APB5 pin adapters remain owned by P09. The
 coverage and limitations are in the [AMBA guide](../components/amba/README.md).
 
-See the [next P09 fabric delivery](#next-delivery-p09-fabric) for the scope and
-qualification still outstanding.
+See the [P09 fabric delivery](#p09-fabric-delivery) for the merged scope and
+its qualification limits.
 
 ## P01 delivery checkpoint after rebasing
 
@@ -471,7 +481,8 @@ already exist on main; their former `New` labels are now `Baseline` references.
 
 This historical checkpoint covers P01 delivery and directly related inventory
 corrections. P02 through P08 have since been merged as described above. The
-separate NVDLA worktree is not included.
+separate NVDLA worktree is not included. P09 and the P03–P05 follow-ups have
+also since merged.
 
 ## Experiment memory-model migration
 
@@ -541,14 +552,8 @@ Every family branch must:
 
 ## Deferred inventory
 
-The partition retains three deferred module rows:
+The partition retains two deferred module rows:
 
-- `NonBlockingCache`: multiple outstanding misses could reuse a P03 cache
-  transaction core and P08 miss-status resources. Keep deferred until their
-  ownership boundary defines merge/replay, response ordering, cancellation and
-  resource exhaustion. Qualify against overlapping misses, hits during
-  misses, duplicate addresses and refill stalls rather than rebuilding the
-  cache engine.
 - `EightBTenBEncoder` and `EightBTenBDecoder`: a concrete serial link must
   establish family ownership, symbol/control mapping, bit order, running
   disparity, reset and invalid-symbol/disparity reporting. Reuse shared

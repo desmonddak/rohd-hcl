@@ -3,7 +3,7 @@
 Development plan; use the [component guide](../README.md) for lasting usage
 documentation and [contribution guidance](../../CONTRIBUTING.md) for workflow.
 
-**Status:** Merged into `main` with P03 and P05 in #355. The write-coalescing follow-up merged in [intel/rohd-hcl#362](https://github.com/intel/rohd-hcl/pull/362). The compatible `ReadyValidTensorTileMulticast` alias is on `hcl-p03-p05-followups`.
+**Status:** Merged into `main` with P03 and P05 in #355. The write-coalescing follow-up merged in [intel/rohd-hcl#362](https://github.com/intel/rohd-hcl/pull/362), action crossbar and switch cores in #363, and the compatible `ReadyValidTensorTileMulticast` alias in #364.
 
 Use this family when a producer and consumer share a clock and the producer
 must be backpressured by the consumer. P00 provides the base Ready/Valid
@@ -53,7 +53,7 @@ The partition is the authoritative ownership inventory. This table lists the cur
 | --- | --- |
 | `arithmetic/multiplication` | `ReadyValidCarrySaveMultiplier` |
 | `flow_control/arbitration` | `BipartiteArbiter`, `GroupedBipartiteArbiter`, `IterativeBipartiteArbiter`, `MaskRoundRobinArbiter`, `OrderedBipartiteCapacityArbiter`, `RotateRoundRobinArbiter`, `RoundRobinArbiter` |
-| `flow_control/control` | `CountedQueue`, `FramedResourceOwner`, `QueueBank`, `RamLifo`, `RecoveryBarrier`, `RecoveryParticipantBoundary`, `StorageQueue` |
+| `flow_control/control` | `CountedQueue`, `Crossbar`, `FramedResourceOwner`, `QueueBank`, `RamLifo`, `RecoveryBarrier`, `RecoveryParticipantBoundary`, `StorageQueue`, `Switch` |
 | `flow_control/ready-valid/adapters` | `ReadyOnlyToReadyValidAdapter`, `ReadyValidBufferedMetadataAdapter`, `ReadyValidMetadataAdapter`, `ReadyValidToValidOnlyAdapter`, `ValidOnlyToReadyValidDropAdapter` |
 | `flow_control/ready-valid/buffers` | `ReadyValidSkidBuffer` |
 | `flow_control/ready-valid/cdc` | `ReadyValidAsyncFifo` |
