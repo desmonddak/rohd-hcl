@@ -20,6 +20,7 @@ import 'package:rohd_hcl/rohd_hcl.dart';
 import 'package:test/test.dart';
 
 import '../../flow_control/ready_valid/queues/ring_queue_proof_fixture.dart';
+import 'component_parameter_spaces.dart' show leanReadyValidRegisterRefinement;
 import 'lean_hcl_test_helpers.dart';
 
 const _width = 4;
@@ -95,17 +96,22 @@ theorem $core.meets : FifoContract $core.view $capacity
 
 /// Proves the wrapper using its generated wiring and hypotheses from
 /// [Fifo]. None of these proofs unfold the child FIFO or its memory.
-String _fromFifoContract(LeanModel model, Fifo<Logic> fifo) {
-  final top = model.topName;
+String _fromFifoContract(LeanModel model, Fifo<Logic> fifo, {Module? wrapper}) {
+  final wrapped = wrapper ?? model.top;
+  final top = wrapper == null ? model.topName : model.definitionNameOf(wrapper);
   final core = model.definitionNameOf(fifo);
-  final field = model.instanceNameOf(fifo);
+  final field = model.synthesizer
+      .stateElements(wrapped)
+      .entries
+      .singleWhere((entry) => identical(entry.value, fifo))
+      .key;
   final view = '$core.view';
   final ports = '$core.ports';
   final countWidth = fifo.depth.bitLength;
   final width = fifo.dataWidth;
   final cap = '${fifo.depth}#$countWidth';
   final bypass = fifo.generateBypass;
-  final (queue, replace) = switch (model.top) {
+  final (queue, replace) = switch (wrapped) {
     final ReadyValidFifo<Logic> legacy => (
         null,
         legacy.allowSameCycleReplacement
@@ -456,6 +462,152 @@ Future<LeanModel> _model(Module wrapper, String name) async {
 ReadyValidInterface<Logic> _endpoint() =>
     ReadyValidInterface(Logic(name: 'd', width: _width));
 
+class _RingRegisterCascade extends Module {
+  late final ReadyValidQueue<Logic> queue;
+  late final ReadyValidRegister<Logic> stage;
+
+  _RingRegisterCascade() : super(definitionName: 'RingRegisterCascade') {
+    final clk = addInput('clk', Logic());
+    final reset = addInput('reset', Logic());
+    final flush = addInput('flush', Logic());
+    final upstream = addPairInterfacePorts(_endpoint(), PairRole.consumer,
+        uniquify: (name) => 'upstream_$name');
+    final downstream = addPairInterfacePorts(_endpoint(), PairRole.provider,
+        uniquify: (name) => 'downstream_$name');
+    final middle = _endpoint();
+    queue = ReadyValidQueue(
+      clk: clk,
+      reset: reset,
+      flush: flush,
+      upstream: upstream,
+      downstream: middle,
+      depth: 3,
+      storage: ReadyValidQueueStorage.ring,
+      name: 'queue',
+    );
+    stage = ReadyValidRegister(
+      clk: clk,
+      reset: reset | flush,
+      upstream: middle,
+      downstream: downstream,
+      name: 'stage',
+    );
+    addOutput('link_valid') <= middle.valid;
+    addOutput('link_ready') <= middle.ready;
+    addOutput('link_d', width: _width) <= middle.data;
+  }
+}
+
+String _cascadeProof(LeanModel model, _RingRegisterCascade cascade) {
+  final t = model.topName;
+  final q = model.definitionNameOf(cascade.queue);
+  final g = model.definitionNameOf(cascade.stage);
+  final upstream = model.instanceNameOf(cascade.queue);
+  final downstream = model.instanceNameOf(cascade.stage);
+  return '''
+def $t.queueInput (s : $t.State) (i : $t.In) : $q.In :=
+  let out := ($t.cycleIn s i).out
+  { clk := i.clk, reset := i.reset, flush := i.flush, upstream_d := i.upstream_d,
+    upstream_valid := i.upstream_valid, downstream_ready := out.link_ready }
+
+def $t.stageInput (s : $t.State) (i : $t.In) : $g.In :=
+  let out := ($t.cycleIn s i).out
+  { clk := i.clk, reset := i.reset ||| i.flush, upstream_d := out.link_d,
+    upstream_valid := out.link_valid, downstream_ready := i.downstream_ready }
+
+def $t.link (s : $t.State) (i : $t.In) : ReadyValidLink (BitVec $_width) :=
+  let qi := $t.queueInput s i
+  let gi := $t.stageInput s i
+  let qo := ($q.cycleIn s.$upstream qi).out
+  let go := ($g.cycleIn s.$downstream gi).out
+  { source := ⟨qo.downstream_valid, qi.downstream_ready, qo.downstream_d⟩
+    sink := ⟨gi.upstream_valid, go.upstream_ready, gi.upstream_d⟩
+    validConnected := rfl
+    readyConnected := rfl
+    payloadConnected := rfl }
+
+def $t.stream : ReadyValidStream $t.State $t.In (BitVec $_width) where
+  sound s := $q.stream.sound s.$upstream
+  contents s := ${g}_view.stream.contents s.$downstream ++ $q.stream.contents s.$upstream
+  clear i := i.reset ||| i.flush
+  step := $t.stepIn
+  accept s i :=
+    transferred (i.upstream_valid &&& ($t.cycleIn s i).out.upstream_ready) i.upstream_d
+  deliver s i :=
+    let out := ($t.cycleIn s i).out
+    transferred (out.downstream_valid &&& i.downstream_ready) out.downstream_d
+
+theorem $t.childSteps (s : $t.State) (i : $t.In) :
+    ($t.stepIn s i).$upstream = $q.stream.step s.$upstream ($t.queueInput s i) ∧
+      ($t.stepIn s i).$downstream = ${g}_view.stream.step s.$downstream ($t.stageInput s i) :=
+  ⟨rfl, rfl⟩
+
+theorem $t.boundaries (s : $t.State) (i : $t.In) :
+    $t.stream.accept s i = $q.stream.accept s.$upstream ($t.queueInput s i) ∧
+    $t.stream.deliver s i = ${g}_view.stream.deliver s.$downstream ($t.stageInput s i) :=
+  ⟨rfl, rfl⟩
+
+theorem $t.streamContract : StreamContract $t.stream := by
+  constructor
+  case clears =>
+    intro s i clear
+    have ⟨sound, emptyQ⟩ := $q.checkedStream.clears s.$upstream ($t.queueInput s i) clear
+    have ⟨_, emptyG⟩ :=
+      ${g}_refines.streamContract.clears s.$downstream ($t.stageInput s i) clear
+    have ⟨stepQ, stepG⟩ := $t.childSteps s i
+    refine ⟨?_, ?_⟩
+    · change $q.stream.sound ($t.stepIn s i).$upstream
+      rw [stepQ]
+      exact sound
+    · change ${g}_view.stream.contents ($t.stepIn s i).$downstream ++
+        $q.stream.contents ($t.stepIn s i).$upstream = []
+      rw [stepG, stepQ, emptyG, emptyQ]
+      rfl
+  case conserves =>
+    intro s i sound active
+    have ⟨nextSound, upstreamLaw⟩ :=
+      $q.checkedStream.conserves s.$upstream ($t.queueInput s i) sound active
+    have ⟨_, downstreamLaw⟩ :=
+      ${g}_refines.streamContract.conserves s.$downstream ($t.stageInput s i) trivial active
+    have ⟨stepQ, stepG⟩ := $t.childSteps s i
+    have ⟨accept, deliver⟩ := $t.boundaries s i
+    refine ⟨?_, ?_⟩
+    · change $q.stream.sound ($t.stepIn s i).$upstream
+      rw [stepQ]
+      exact nextSound
+    · change $t.stream.deliver s i ++
+          (${g}_view.stream.contents ($t.stepIn s i).$downstream ++
+            $q.stream.contents ($t.stepIn s i).$upstream) =
+          (${g}_view.stream.contents s.$downstream ++ $q.stream.contents s.$upstream) ++
+            $t.stream.accept s i
+      rw [accept, deliver, stepQ, stepG]
+      exact StreamContract.cascadeEdge upstreamLaw downstreamLaw ($t.link s i).transfers_eq.symm
+
+theorem $t.afterClear (s : $t.State) (start : $t.In) (inputs : List $t.In)
+    (clear : $t.stream.clear start = 1#1) (active : ∀ i ∈ inputs, $t.stream.clear i = 0#1) :
+    let first := $t.stepIn s start
+    ($t.stream.trace first inputs).delivered ++ $t.stream.contents ($t.runState first inputs) =
+      ($t.stream.trace first inputs).accepted :=
+  $t.streamContract.afterClear s start inputs clear active
+
+theorem $t.stall (s : $t.State) (i next : $t.In) (active : $t.stream.clear i = 0#1)
+    (blocked : i.downstream_ready = 0#1) (valid : ($t.cycleIn s i).out.downstream_valid = 1#1) :
+    let out := ($t.cycleIn ($t.stepIn s i) next).out
+    offer out.downstream_valid out.downstream_d = some ($t.cycleIn s i).out.downstream_d := by
+  have held := ${g}_refines.holdsOffer s.$downstream ($t.stageInput s i)
+    ($t.stageInput ($t.stepIn s i) next) active blocked valid
+  have step : ($t.stepIn s i).$downstream =
+      ${g}_view.step s.$downstream ($t.stageInput s i) := ($t.childSteps s i).2
+  rw [← step] at held
+  exact held
+
+${model.kernelCheckedAudit('$t.childSteps')}
+${model.kernelCheckedAudit('$t.boundaries')}
+${model.kernelCheckedAudit('$t.stall')}
+#kernel_checked StreamContract.cascadeEdge
+''';
+}
+
 ReadyValidFifo<Logic> _legacy({required bool replace}) => ReadyValidFifo(
     clk: Logic(),
     reset: Logic(),
@@ -513,6 +665,67 @@ ${_emptyLatencyWitness(fallThrough, bypass: true)}
 void main() {
   tearDownAll(closeLeanSession);
   tearDown(Simulator.reset);
+
+  test('a generated ring and register conserve the composed stream', () async {
+    final cascade = _RingRegisterCascade();
+    final model = await _model(cascade, 'RingRegisterCascade');
+    final fifo = cascade.queue.subModules.whereType<Fifo<Logic>>().single;
+    final stage = model.definitionNameOf(cascade.stage);
+    await (LeanChecks()
+          ..add(
+            model,
+            '''
+${_fifoCertificate(model, fifo)}
+${_fromFifoContract(model, fifo, wrapper: cascade.queue)}
+${leanReadyValidRegisterRefinement(stage, width: _width)}
+${_cascadeProof(model, cascade)}
+''',
+            imports: const ['RohdHcl.Spec.ElasticPipeline'],
+            opens: _opens,
+          ))
+        .run();
+  });
+
+  test('credit conservation counts only releases of retained FIFO slots',
+      () async {
+    final ring =
+        await _model(_ring(1, ReadyValidQueuePolicy.fallThrough), 'CreditRing');
+    final fifo = ring.top.subModules.whereType<Fifo<Logic>>().single;
+    final core = ring.definitionNameOf(fifo);
+    final checks = LeanChecks()
+      ..add(
+          ring,
+          '''
+${_fifoCertificate(ring, fifo)}
+
+theorem $core.creditRelease (s : $core.State) (clk write read : BitVec 1)
+    (data : BitVec $_width) (sound : $core.view.sound s) :
+    ($core.cycle s clk 0#1 write data read).out.slotReleased =
+      read &&& ~~~(BitVec.ofBool ($core.view.used s == 0#1)) := by
+  have empty : ($core.moore s).empty = BitVec.ofBool ($core.view.used s == 0#1) :=
+    $core.meets.empty s sound
+  change read &&& ~~~($core.moore s).empty = _
+  rw [empty]
+
+theorem $core.emptyBypassDoesNotReturnCredit (s : $core.State) (clk : BitVec 1)
+    (data : BitVec $_width) (sound : $core.view.sound s) (empty : $core.view.used s = 0#1) :
+    ($core.cycle s clk 0#1 1#1 data 1#1).out.slotReleased = 0#1 := by
+  rw [$core.creditRelease s clk 1#1 1#1 data sound, empty]
+  rfl
+
+theorem $core.fullReplacementReleasesOneCredit (s : $core.State) (clk : BitVec 1)
+    (data : BitVec $_width) (sound : $core.view.sound s) (full : $core.view.used s = 1#1) :
+    ($core.cycle s clk 0#1 1#1 data 1#1).out.slotReleased = 1#1 := by
+  rw [$core.creditRelease s clk 1#1 1#1 data sound, full]
+  rfl
+
+#kernel_checked RohdHcl.Spec.Credit.State.run_from_init
+#kernel_checked RohdHcl.Spec.Credit.State.reserved_le_capacity
+''',
+          imports: const ['RohdHcl.Spec.Fifo', 'RohdHcl.Spec.Credit'],
+          opens: _opens);
+    await checks.run();
+  });
 
   test('legacy admission policies use the same FIFO certificate', () async {
     final conservative = await _model(_legacy(replace: false), 'LegacyFifo');

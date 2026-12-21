@@ -359,4 +359,85 @@ theorem ${t}_reset (s : $t.State) (clk v r : BitVec 1) (d : BitVec $width) :
               'message', contains('do not depend on its inputs'))));
     });
   });
+
+  test('pipeline stage transition composes through the inductive model',
+      () async {
+    for (final depth in [1, 3]) {
+      final pipeline = ReadyValidElasticPipeline(
+          clk: Logic(name: 'clk'),
+          reset: Logic(name: 'reset'),
+          upstream: ReadyValidInterface(Logic(name: 'd', width: 8)),
+          downstream: ReadyValidInterface(Logic(name: 'd', width: 8)),
+          depth: depth);
+      await pipeline.build();
+      final model = await LeanModel(pipeline,
+              synthesizer:
+                  LeanSynthesizer(library: 'RohdHcl', plainLocals: true),
+              name: 'ReadyValidPipeline_D${depth}_InductiveCount')
+          .abstracted([readyValidStageContract],
+              name: 'ReadyValidPipeline_D${depth}_InductiveCount_FromStage');
+      final t = model.topName;
+      final stages = pipeline.subModules
+          .whereType<ReadyValidRegister>()
+          .toList()
+        ..sort((a, b) => a.name.compareTo(b.name));
+      String occupied(String state) {
+        final bits = [
+          for (final each in stages)
+            '($state.${model.instanceNameOf(each)}.occupied == 1#1)'
+        ].join(', ');
+        return '[$bits]';
+      }
+
+      final proof = model.bvDecideTactic(specifications: [
+        '${t}_occupied',
+        'RohdHcl.Spec.pipelineReady',
+        'RohdHcl.Spec.pipelineNextOccupied',
+        'RohdHcl.Spec.pipelineOutputValid',
+        'List.cons.injEq',
+      ]);
+      final checks = LeanChecks()..add(model, '''
+def ${t}_occupied (s : $t.State) : List Bool := ${occupied('s')}
+
+theorem ${t}_stageTransition (s : $t.State) (d : BitVec 8)
+    (v r : BitVec 1) :
+    ${occupied('($t.step s 0#1 0#1 d v r)')} =
+      pipelineNextOccupied (${t}_occupied s) (v == 1#1) (r == 1#1) := by
+  $proof
+
+theorem ${t}_stageSignals (s : $t.State) (d : BitVec 8)
+    (v r : BitVec 1) :
+    (($t.out s 0#1 0#1 d v r).upstream_ready == 1#1) =
+        pipelineReady (${t}_occupied s) (r == 1#1) ∧
+    (($t.out s 0#1 0#1 d v r).downstream_valid == 1#1) =
+        pipelineOutputValid (${t}_occupied s) := by
+  $proof
+
+theorem ${t}_stageCountConserves (s : $t.State) (d : BitVec 8)
+    (v r : BitVec 1) :
+    pipelineCount (${occupied('($t.step s 0#1 0#1 d v r)')}) +
+        (((($t.out s 0#1 0#1 d v r).downstream_valid == 1#1) &&
+          (r == 1#1)).toNat) =
+      pipelineCount (${t}_occupied s) +
+        ((v == 1#1) &&
+          (($t.out s 0#1 0#1 d v r).upstream_ready == 1#1)).toNat := by
+  have ⟨outputValidMatches, inputReadyMatches⟩ := ${t}_stageSignals s d v r
+  rw [${t}_stageTransition s d v r, outputValidMatches, inputReadyMatches]
+  exact pipelineNext_count (${t}_occupied s) (v == 1#1) (r == 1#1)
+
+theorem ${t}_fullStalls (s : $t.State) (d : BitVec 8) (v : BitVec 1)
+    (full : ∀ bit ∈ ${t}_occupied s, bit = true) :
+    (($t.out s 0#1 0#1 d v 0#1).upstream_ready == 1#1) = false ∧
+      ${occupied('($t.step s 0#1 0#1 d v 0#1)')} = ${t}_occupied s := by
+  have generic := pipelineFull_stalls (${t}_occupied s) full (v == 1#1)
+  have ⟨inputReadyMatches, _⟩ := ${t}_stageSignals s d v 0#1
+  rw [${t}_stageTransition s d v 0#1]
+  exact ⟨by simpa using inputReadyMatches.trans generic.1, generic.2⟩
+
+${model.kernelCheckedAudit('pipelineNext_count')}
+${model.kernelCheckedAudit('pipelineFull_stalls')}
+''', imports: const ['RohdHcl.Spec.ReadyValid'], opens: const ['RohdHcl.Spec']);
+      await checks.run();
+    }
+  });
 }

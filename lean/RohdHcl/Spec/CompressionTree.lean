@@ -276,6 +276,14 @@ def outputWires : List (List (Option Nat)) → List (Nat × Nat)
   | [] => []
   | row :: rest => rowWires 0 row ++ outputWires rest
 
+/-- The value of one output row, with a missing wire reading as zero. -/
+def outputRowValue (values : List Bool) (position : Nat) :
+    List (Option Nat) → Nat
+  | [] => 0
+  | wire :: rest =>
+    2 ^ position * (wire.map fun wire => (values.getD wire false).toNat).getD 0 +
+      outputRowValue values (position + 1) rest
+
 /-- A tree of compressors as placed: the column of each input wire, the
 compressors in an order in which each follows what it uses, and the wire
 at each position of each output row. Compressor `i` makes wires
@@ -335,12 +343,91 @@ theorem CompressionRecord.keeps_sum (record : CompressionRecord)
       weighted_perm _ (List.isPerm_iff.mp certified)]
   · simp at certified
 
+/-- The weighted wires of one row are its value as a number, including
+zeroes where the record has no wire. -/
+theorem weighted_rowWires (values : List Bool) (position : Nat) :
+    ∀ (row : List (Option Nat)),
+      weighted values (rowWires position row) = outputRowValue values position row := by
+  intro row
+  induction row generalizing position with
+  | nil => simp [rowWires, outputRowValue, weighted]
+  | cons wire rest ih =>
+    cases wire with
+    | none =>
+      simp only [rowWires, outputRowValue, Option.map_none, Option.getD_none]
+      exact (ih (position + 1)).trans (by simp)
+    | some wire =>
+      simp only [rowWires, outputRowValue, Option.map_some, Option.getD_some]
+      rw [weighted_cons, ih (position + 1)]
+
 /-- The total of the output rows is the sum of the numbers they hold. -/
 theorem weighted_outputWires (values : List Bool) (rows : List (List (Option Nat))) :
     weighted values (outputWires rows) =
-      (rows.map fun row => weighted values (rowWires 0 row)).sum := by
+      (rows.map fun row => outputRowValue values 0 row).sum := by
   induction rows with
   | nil => rfl
-  | cons row rest ih => simp [outputWires, weighted_append, ih]
+  | cons row rest ih =>
+    rw [outputWires, weighted_append, weighted_rowWires, ih]
+    rfl
+
+/-- The rows named by a compression record, read as numbers, keep the
+weighted total of its input bits, at every width. -/
+theorem CompressionRecord.keeps_sum_rows (record : CompressionRecord)
+    (certified : record.certified = true) (inputs : List Bool)
+    (sized : inputs.length = record.columns.length) :
+    (record.rows.map fun row =>
+      outputRowValue (compressed inputs record.steps) 0 row).sum % 2 ^ record.width =
+      weighted inputs (inputWires 0 record.columns) % 2 ^ record.width := by
+  rw [← weighted_outputWires]
+  exact record.keeps_sum certified inputs sized
+
+/-- A two-row compression record, read as two output numbers, preserves
+the sum of its input bits modulo two to its width, at every width. -/
+theorem CompressionRecord.keeps_two_rows (record : CompressionRecord)
+    (certified : record.certified = true) (inputs : List Bool)
+    (sized : inputs.length = record.columns.length)
+    (first second : List (Option Nat))
+    (rows : record.rows = [first, second]) :
+    (outputRowValue (compressed inputs record.steps) 0 first +
+      outputRowValue (compressed inputs record.steps) 0 second) % 2 ^ record.width =
+      weighted inputs (inputWires 0 record.columns) % 2 ^ record.width := by
+  rw [← record.keeps_sum_rows certified inputs sized, rows]
+  simp
+
+/-- If the inputs of a certified compression record add up to `product`,
+its two output rows do too, at every width. -/
+theorem CompressionRecord.keeps_product (record : CompressionRecord)
+    (certified : record.certified = true) (inputs : List Bool)
+    (sized : inputs.length = record.columns.length)
+    (product : Nat)
+    (inputIsProduct :
+      weighted inputs (inputWires 0 record.columns) % 2 ^ record.width =
+        product % 2 ^ record.width)
+    (first second : List (Option Nat))
+    (rows : record.rows = [first, second]) :
+    (outputRowValue (compressed inputs record.steps) 0 first +
+      outputRowValue (compressed inputs record.steps) 0 second) % 2 ^ record.width =
+      product % 2 ^ record.width := by
+  rw [record.keeps_two_rows certified inputs sized first second rows]
+  exact inputIsProduct
+
+/-- Add the output rows of a certified compression record to get the
+product that its input bits add up to, at every width. -/
+theorem CompressionRecord.output_adds_product (record : CompressionRecord)
+    (certified : record.certified = true) (inputs : List Bool)
+    (sized : inputs.length = record.columns.length)
+    (product : Nat)
+    (inputIsProduct :
+      weighted inputs (inputWires 0 record.columns) % 2 ^ record.width =
+        product % 2 ^ record.width)
+    (first second : List (Option Nat))
+    (rows : record.rows = [first, second]) :
+    BitVec.ofNat record.width (outputRowValue (compressed inputs record.steps) 0 first) +
+      BitVec.ofNat record.width (outputRowValue (compressed inputs record.steps) 0 second) =
+      BitVec.ofNat record.width product := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+  rw [← Nat.add_mod]
+  exact record.keeps_product certified inputs sized product inputIsProduct first second rows
 
 end RohdHcl.Spec

@@ -75,7 +75,11 @@ String _certifyReplacement(LeanModel model, RoundRobinReplacement module) {
   final choice =
       '(allocate ($rr.cursor s) validMask eligibleMask allocation_0_en)';
   final proof = model.bvDecideTactic(specifications: [
-    '$rr.cursor', 'allocate', 'atWay', 'advance', 'ringSuccessor'
+    '$rr.cursor',
+    'allocate',
+    'atWay',
+    'advance',
+    'ringSuccessor'
   ]);
   return '''
 def $rr.cursor (s : $rr.State) : BitVec 1 := s.replacementState

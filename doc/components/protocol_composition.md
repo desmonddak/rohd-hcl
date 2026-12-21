@@ -42,6 +42,28 @@ signals a premature retirement. The
 this tracker and a result queue to add ready/valid transport and optional IDs.
 Neither component stalls the compute core.
 
+## Composition Invariants
+
+- **Ready/valid:** Both ends of a connected link observe the same transfer at
+  the same sampling edge. Between shared reset or flush edges, delivered
+  beats followed by retained beats equal accepted beats. Retained beats in
+  the downstream component come before those still upstream. A stable offer
+  while stalled is a separate guarantee; conservation alone does not ensure
+  eventual delivery.
+- **Credit-based:** Each receiver slot is accounted for by an available
+  sender credit, data in flight, a retained beat, or a returning credit.
+  Bind each move to the corresponding event at both ends of the channel.
+  Return a credit for a freed retained slot, not for an empty FIFO bypass.
+  Same-edge spending of returned credits needs its own contract.
+- **Scheduled cores:** On a common advancing-edge schedule, a sample taken
+  at edge `t` by a core of latency `L` appears at `t + L`. Serial stage
+  latencies add. Where paths join, align data, valid, and sidebands to the
+  same original sample, including any padding stages. A valid bit on time
+  does not make an early or late payload correct.
+
+The [Lean composition proofs](../formal_verification.md#composition-invariants)
+describe which of these laws are bound to generated hardware.
+
 ## Core, Request, and Binding
 
 `HardwareCoreFunctor<Request, Binding>` is a typed construction seam:
@@ -103,6 +125,13 @@ Their `DirectionalAttachmentCapabilities` describe properties such as external
 storage depth, added latency, retention, replacement, and backward combinational
 dependencies. This metadata describes the composition; it does not create
 storage or prove that a surrounding design is free of combinational loops.
+
+The formal [`ReadyValidLink` laws](../formal_verification.md#directional-readyvalid-attachments)
+prove that a direct connection preserves transfers and propagates an
+upstream stable-under-stall guarantee. The producer or core must establish
+that guarantee; the egress attachment does not add retention. Stateful
+components need their own stream contract before their guarantees can be
+composed across a network.
 
 `SynchronousActionAttachmentPolicy` is available for direct synchronous actions
 and validates that an action is one bit.

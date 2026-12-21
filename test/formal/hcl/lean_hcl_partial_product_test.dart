@@ -90,6 +90,42 @@ class _SelectedRows extends Module {
   }
 }
 
+/// Partial-product rows and their compressor in one hardware hierarchy.
+class _ComposedProductRows extends Module {
+  /// The partial-product proof record.
+  late final PartialProductCertificate partialCertificate;
+
+  /// The compression proof record.
+  late final CompressionCertificate compressionCertificate;
+
+  /// Width of each partial-product row.
+  late final List<int> rowWidths;
+
+  /// Shift of each partial-product row.
+  late final List<int> rowShifts;
+
+  _ComposedProductRows() : super(name: 'composed_product_rows') {
+    final a = addInput('a', leanInput('a', 4), width: 4);
+    final b = addInput('b', leanInput('b', 4), width: 4);
+    final rows = PartialProductGenerator(a, b, RadixEncoder(4),
+        signedMultiplicand: StaticOrRuntimeParameter.staticValue(value: true),
+        signedMultiplier: StaticOrRuntimeParameter.staticValue(value: true));
+    partialCertificate =
+        partialProductCertificate(rows, CompactRectSignExtension.new);
+    rowWidths = [for (final row in rows.partialProducts) row.length];
+    rowShifts = List.of(rows.rowShift);
+    final rowSignals = [for (final row in rows.partialProducts) row.rconcat()];
+    for (final (index, row) in rowSignals.indexed) {
+      addOutput('row_$index', width: row.width) <= row;
+    }
+
+    final compressor = ColumnCompressor(rowSignals, rowShifts);
+    compressionCertificate = CompressionCertificate.of(compressor);
+    addOutput('add0', width: compressor.add0.width) <= compressor.add0;
+    addOutput('add1', width: compressor.add1.width) <= compressor.add1;
+  }
+}
+
 /// Adds to [checks] the rows [rows] under the name [name], with these
 /// statements: the record is certified; each bit of the hardware's rows is
 /// its bit of the record; each multiple made with an adder is that many
@@ -303,6 +339,142 @@ void main() {
     await checks.run();
   });
 
+  test('partial-product and compression certificates compose on hardware',
+      () async {
+    final hardware = _ComposedProductRows();
+    await hardware.build();
+    final partial = hardware.partialCertificate;
+    final compression = hardware.compressionCertificate;
+    expect(partial.failure, isNull);
+    expect(compression.failure, isNull);
+
+    final model = LeanModel(hardware,
+        synthesizer: LeanSynthesizer(library: 'RohdHcl'),
+        name: 'ComposedProductTie_R4_4x4');
+    final top = model.topName;
+    const operands = '(a : BitVec 4) (b : BitVec 4)';
+    final inputs = [
+      for (final (row, rowWidth) in hardware.rowWidths.indexed)
+        for (var bit = 0; bit < rowWidth; bit++)
+          '($top a b).row_$row.getLsbD $bit'
+    ].join(', ');
+    final values = [
+      'fun index =>',
+      'if index < 4 then a.getLsbD index else',
+      'if index < 8 then b.getLsbD (index - 4) else',
+      'false'
+    ].join('\n    ');
+    var recorded = 0;
+    final tracedRows = [
+      for (final (row, rowWidth) in hardware.rowWidths.indexed)
+        for (var bit = 0; bit < rowWidth; bit++)
+          if (hardware.rowShifts[row] + bit < partial.width)
+            '''
+($top a b).row_$row.getLsbD $bit =
+    BitExpr.eval (atomsOf a b) ${partial.leanBit('record', recorded++)}'''
+    ].join(' ∧\n    ');
+    String leanRow(List<int?> row) {
+      final wires = row.map((wire) => wire == null ? 'none' : 'some $wire');
+      return '[${wires.join(', ')}]';
+    }
+
+    final first = leanRow(compression.rows[0]);
+    final second = leanRow(compression.rows[1]);
+    final everyGate = RegExp(r'^def (record\.e\d+) ', multiLine: true)
+        .allMatches(partial.toLean('record'))
+        .map((match) => match.group(1)!);
+    final traceTree = [
+      for (final (row, wires) in compression.rows.indexed)
+        for (final (bit, wire) in wires.indexed)
+          '''
+($top a b).add$row.getLsbD $bit =
+    ${wire == null ? 'false' : '(compressed (inputs a b) tree.steps).getD $wire false'}'''
+    ].join(' ∧\n    ');
+    final treeTraceSpecs = [
+      'inputs',
+      'tree',
+      'compressed',
+      'Compress.values',
+      'sumBit',
+      'carryBit',
+      'List.map',
+      'List.getD_cons_zero',
+      'List.getD_cons_succ',
+      'List.getElem_cons_zero',
+      'List.getElem_cons_succ',
+      'List.cons_append',
+      'List.nil_append',
+    ];
+
+    final checks = LeanChecks()
+      ..add(
+          model,
+          '''
+${model.sampledGuards(random: 8, maxCorners: 16)}
+${partial.toLean('record')}
+${compression.toLean('tree')}
+theorem partialCertified : record.certified = true := by decide +kernel
+theorem treeCertified : tree.certified = true := by decide +kernel
+
+def atomsOf $operands : Nat → Bool :=
+    $values
+
+def inputs $operands : List Bool := [$inputs]
+
+theorem tracedRows $operands :
+    $tracedRows := by
+  ${model.bvDecideTactic(specifications: [
+                ...everyGate,
+                'BitExpr.eval',
+                'atomsOf'
+              ])}
+
+theorem isA $operands : ∀ i, i < 4 → atomsOf a b i = a.getLsbD i := by
+  intro i below
+  simp [atomsOf, below]
+
+theorem isB $operands : ∀ i, i < 4 → atomsOf a b (4 + i) = b.getLsbD i := by
+  intro i below
+  simp only [atomsOf]
+  rw [if_neg (by omega), if_pos (by omega)]
+  simp
+
+theorem inputIsRecord $operands :
+    ((weighted (inputs a b) (inputWires 0 tree.columns) : Nat) : Int) %
+        2 ^ record.width =
+      weightedBits (atomsOf a b) record.bits % 2 ^ record.width := by
+  have traced := tracedRows a b
+  simp_all [inputs, weighted, inputWires, weightedBits, atomsOf, record, tree,
+    Bool.toNat, Bool.toInt]
+  push_cast
+  have castIf (condition : Prop) [Decidable condition] :
+      ((if condition then 1 else 0 : Nat) : Int) =
+        (if condition then 1 else 0 : Int) := by
+    by_cases present : condition <;> simp [present]
+  simp only [castIf]
+
+theorem outputTraced $operands :
+    $traceTree := by
+  ${model.bvDecideTactic(specifications: treeTraceSpecs)}
+
+theorem composed $operands :
+    ((outputRowValue (compressed (inputs a b) tree.steps) 0 $first +
+      outputRowValue (compressed (inputs a b) tree.steps) 0 $second : Nat) : Int) %
+        2 ^ record.width =
+      (readAs true a * readAs true b) % 2 ^ record.width :=
+    tree.output_adds_BitSumProduct treeCertified (inputs a b)
+      (by simp [inputs, tree])
+    record partialCertified true true a b rfl (by decide) (atomsOf a b)
+      (isA a b) (isB a b) (by
+      intro pair present
+      simp [record] at present)
+      (by rfl) (inputIsRecord a b) $first $second (by rfl)
+''',
+          imports: _imports,
+          opens: _opens);
+    await checks.run();
+  });
+
   test('rows of 16 by 16 bits add up to the product', () async {
     final checks = LeanChecks();
     await _addTie(
@@ -417,6 +589,7 @@ theorem refused : record.certified = false := by decide +kernel
         '''
 #kernel_checked BitSumRecord.adds_up_given
 #kernel_checked BitSumRecord.rows_are_product
+#kernel_checked CompressionRecord.output_adds_BitSumProduct
 #kernel_checked BitPoly.dvd_eval_multipleOf
 #kernel_checked widenAs_multiple
 #kernel_checked timesThree

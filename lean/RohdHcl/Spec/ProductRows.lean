@@ -9,6 +9,7 @@
 -- Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
 
 import RohdHcl.Spec.BitPolynomial
+import RohdHcl.Spec.CompressionTree
 
 namespace RohdHcl.Spec
 
@@ -160,6 +161,47 @@ theorem BitSumRecord.rows_are_product (record : BitSumRecord)
     BitPoly.eval_number values record.count 0 signedA a (by omega)
       (fun i below => by rw [Nat.zero_add]; exact isA i below),
     BitPoly.eval_number values record.count n signedB b inside isB]
+
+/-- A compression record's input bits, where they are the bits of a
+certified polynomial record of two operands, add up to their product in
+its two output rows. This composes the all-width partial-product and tree
+theorems; only `inputIsRecord` connects the recorded rows to the
+compressor's input bits. -/
+theorem CompressionRecord.output_adds_BitSumProduct
+    (tree : CompressionRecord) (treeCertified : tree.certified = true)
+    (inputs : List Bool) (inputSized : inputs.length = tree.columns.length)
+    (partialRecord : BitSumRecord)
+    (partialCertified : partialRecord.certified = true)
+    (signedA signedB : Bool) {n w : Nat} (a : BitVec n) (b : BitVec w)
+    (partialTotal : partialRecord.total =
+      BitPoly.times (BitPoly.number signedA 0 n) (BitPoly.number signedB n w))
+    (partialSized : n + w ≤ partialRecord.count) (values : Nat → Bool)
+    (isA : ∀ i, i < n → values i = a.getLsbD i)
+    (isB : ∀ i, i < w → values (n + i) = b.getLsbD i)
+    (partialHolds : ∀ pair ∈ partialRecord.given,
+      (2 ^ partialRecord.width : Int) ∣
+        BitPoly.eval values partialRecord.count pair.2)
+    (width : tree.width = partialRecord.width)
+    (inputIsRecord :
+      ((weighted inputs (inputWires 0 tree.columns) : Nat) : Int) %
+          2 ^ partialRecord.width =
+        weightedBits values partialRecord.bits % 2 ^ partialRecord.width)
+    (first second : List (Option Nat)) (rows : tree.rows = [first, second]) :
+    ((outputRowValue (compressed inputs tree.steps) 0 first +
+      outputRowValue (compressed inputs tree.steps) 0 second : Nat) : Int) %
+        2 ^ partialRecord.width =
+      (readAs signedA a * readAs signedB b) % 2 ^ partialRecord.width := by
+  have product := partialRecord.rows_are_product partialCertified signedA signedB a b
+    partialTotal partialSized values isA isB partialHolds
+  have treeProduct := tree.keeps_two_rows treeCertified inputs inputSized first second rows
+  have treeProductInt :
+      ((outputRowValue (compressed inputs tree.steps) 0 first +
+        outputRowValue (compressed inputs tree.steps) 0 second : Nat) : Int) %
+          2 ^ tree.width =
+        ((weighted inputs (inputWires 0 tree.columns) : Nat) : Int) % 2 ^ tree.width := by
+    exact_mod_cast treeProduct
+  rw [width] at treeProductInt
+  exact treeProductInt.trans (inputIsRecord.trans product)
 
 /-- Two to a power as a number of any width. -/
 theorem twoPow_ofNat (w k : Nat) : BitVec.twoPow w k = BitVec.ofNat w (2 ^ k) := by

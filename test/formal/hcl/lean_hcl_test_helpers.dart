@@ -8,6 +8,7 @@
 // 2026 November 25
 // Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -326,26 +327,27 @@ class ReferenceReadyValidStage extends Module {
                 '${like.inputs.keys.where(_isData).single.substring(9)}') {
     final data = like.inputs.keys.where(_isData).single;
     final payload = data.substring('upstream_'.length);
-    final width = like.inputs[data]!.width;
     final clk = addInput('clk', Logic());
     final reset = addInput('reset', Logic());
-    final upstream = addInput(data, Logic(width: width), width: width);
+    final upstream = addTypedInput(data, like.inputs[data]!.cloneTyped());
     final valid = addInput('upstream_valid', Logic());
     final ready = addInput('downstream_ready', Logic());
 
     final occupied = Logic(name: 'occupied');
-    final held = Logic(name: payload, width: width);
+    final held = upstream.cloneTyped(name: payload);
     final free = ~occupied | ready;
     final taken = free & valid;
-    occupied <= flop(clk, taken | (occupied & ~ready), reset: reset);
-    held <= flop(clk, upstream, en: taken, reset: reset);
+    Sequential(clk, reset: reset, [
+      If(taken, then: [held < upstream]),
+      occupied < (taken | (occupied & ~ready)),
+    ]);
 
     addOutput('occupied') <= occupied;
     addOutput('occupancy') <= occupied;
     addOutput('empty') <= ~occupied;
     addOutput('full') <= occupied;
     addOutput('upstream_ready') <= free;
-    addOutput('downstream_$payload', width: width) <= held;
+    addTypedOutput('downstream_$payload', upstream.cloneTyped) <= held;
     addOutput('downstream_valid') <= occupied;
   }
 
@@ -454,7 +456,7 @@ String leanMemoryRead(String definition, Map<String, Logic> ports, String state,
 
 /// The rendered ports of a generated transition, in its actual argument order.
 ({String binders, String args, String fields, String projections})
-leanCyclePorts(LeanModel model, Module module) {
+    leanCyclePorts(LeanModel model, Module module) {
   final name = identical(module, model.top)
       ? model.topName
       : model.definitionNameOf(module);
@@ -507,28 +509,28 @@ String associativeCertificate(LeanModel model, Module module) {
     // Keep a certificate for the legacy API during migration.
     // ignore: deprecated_member_use_from_same_package
     Cam<Logic>() => (
-      module.numEntries,
-      module.numWrites,
-      module.numLookups,
-      module.input('lookup_tag_0').width,
-      module.output('lookup_idx_0').width,
-      '.highest',
-      '.lowest',
-    ),
+        module.numEntries,
+        module.numWrites,
+        module.numLookups,
+        module.input('lookup_tag_0').width,
+        module.output('lookup_idx_0').width,
+        '.highest',
+        '.lowest',
+      ),
     ParallelAssociativeMemory() => (
-      module.entryCount,
-      module.numUpdates,
-      module.numLookups,
-      module.keyWidth,
-      module.indexWidth,
-      module.contract.updateCollisionPolicy ==
-              AssociativeUpdateCollisionPolicy.highestPortWins
-          ? '.highest'
-          : '.lowest',
-      module.contract.matchSelection == AssociativeMatchSelection.highestIndex
-          ? '.highest'
-          : '.lowest',
-    ),
+        module.entryCount,
+        module.numUpdates,
+        module.numLookups,
+        module.keyWidth,
+        module.indexWidth,
+        module.contract.updateCollisionPolicy ==
+                AssociativeUpdateCollisionPolicy.highestPortWins
+            ? '.highest'
+            : '.lowest',
+        module.contract.matchSelection == AssociativeMatchSelection.highestIndex
+            ? '.highest'
+            : '.lowest',
+      ),
     _ => throw ArgumentError('Expected CAM or parallel associative RTL.'),
   };
   final legacy = module is! ParallelAssociativeMemory;
@@ -590,7 +592,10 @@ theorem $top.lookup_$p $binders :
 
   return '''
 def $top.table (s : $top.State) : List (Entry $keyWidth) :=
-  [${[for (var e = 0; e < entries; e++) '{ key := s.$keyField$e, valid := s.$validField$e }'].join(',\n   ')}]
+  [${[
+    for (var e = 0; e < entries; e++)
+      '{ key := s.$keyField$e, valid := s.$validField$e }'
+  ].join(',\n   ')}]
 
 def $top.requests (i : $top.In) : List (Update $addressWidth $keyWidth) :=
   [${List.generate(updates, update).join(',\n   ')}]
@@ -766,6 +771,14 @@ Future<void> proveLeanClaims(
 /// The model is named [prefix] followed by [name], and compared with ROHD's
 /// simulation of the component as first built. See [proveLeanClaims] for
 /// the rest.
+///
+/// [synthesizer] creates a fresh translator for each build, allowing symbolic
+/// parameters and four-state/event semantics. [proof] replaces the finite SAT
+/// tactic; [kernelChecked] checks parent and child axiom footprints.
+/// Child contracts are still checked separately.
+/// [hardwareChecks] supplies replay checks on the unabstracted hardware model
+/// instead of default sampled combinational guards. Sequential models require
+/// it; event-driven models must supply event replay, not sampled-clock checks.
 Future<int> proveLeanClaimsFromContracts(
   String name,
   Map<String, Module Function()> builds,
@@ -777,6 +790,10 @@ Future<int> proveLeanClaimsFromContracts(
   int satSeconds = 10,
   List<String> imports = const ['Rohd.Spec.Arith'],
   List<String> opens = const ['Rohd.Spec'],
+  LeanSynthesizer Function()? synthesizer,
+  String Function(LeanModel model)? proof,
+  bool kernelChecked = false,
+  FutureOr<String> Function(LeanModel hardware)? hardwareChecks,
 }) async {
   final checks = LeanChecks();
   final proved = <String>{};
@@ -784,27 +801,49 @@ Future<int> proveLeanClaimsFromContracts(
     await Simulator.reset();
     final module = build();
     await module.build();
-    final model = await LeanModel(module,
-            synthesizer: LeanSynthesizer(library: 'RohdHcl'),
-            name: '$prefix${name}_$tag')
-        .abstracted(contracts, name: '$prefix$name');
+    final hardware = LeanModel(module,
+        synthesizer: synthesizer?.call() ?? LeanSynthesizer(library: 'RohdHcl'),
+        name: '$prefix${name}_$tag');
+    if (hardware.synthesizer.eventDriven && hardwareChecks == null) {
+      throw ArgumentError(
+          'Event-driven proofs require hardwareChecks for event replay.');
+    }
+    if (hardware.isSequential && hardwareChecks == null) {
+      throw ArgumentError(
+          'Sequential proofs require hardwareChecks for trace replay.');
+    }
+    if (hardwareChecks != null) {
+      final replay = await hardwareChecks(hardware);
+      if (replay.trim().isEmpty) {
+        throw ArgumentError(
+            'hardwareChecks must provide nonempty Lean checks.');
+      }
+      checks.add(hardware, replay,
+          suffix: 'Hardware', imports: imports, opens: opens);
+    }
+    final model = await hardware.abstracted(contracts, name: '$prefix$name');
     if (proved.add(model.topDefinition.contentHash)) {
-      final decide = model
-          .bvDecideTactic(specifications: specifications)
-          .replaceAll(' bv_decide',
+      final tactic = proof?.call(model) ??
+          model.bvDecideTactic(specifications: specifications).replaceAll(
+              ' bv_decide',
               ' bv_decide (config := { timeout := $satSeconds })');
+      final body = '${unfold.isEmpty ? '' : '$unfold\n'}$tactic'
+          .split('\n')
+          .map((line) => '  $line')
+          .join('\n');
       checks.add(
           model,
           '''
-${model.sampledGuards()}
+${hardwareChecks == null ? model.sampledGuards() : ''}
 theorem ${model.topName}_correct ${statement(model.topName)} := by
-  ${unfold.isEmpty ? '' : '$unfold\n  '}$decide
+$body
+${kernelChecked ? '#kernel_checked ${model.topName}_correct' : ''}
 ''',
           suffix: 'Claim',
           imports: imports,
           opens: opens);
     }
-    checks.addContractChecks(model);
+    checks.addContractChecks(model, kernelChecked: kernelChecked);
   }
   await checks.run();
   return proved.length;

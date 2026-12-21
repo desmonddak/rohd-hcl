@@ -19,6 +19,73 @@ def transferred (fire : BitVec 1) (data : Data) : List Data :=
     (transferred fire data).length = fire.toNat := by
   rcases fire.eq_zero_or_eq_one with rfl | rfl <;> rfl
 
+/-- One cycle observed at a ready/valid boundary. -/
+structure ReadyValidSample (Payload : Type) where
+  valid : BitVec 1
+  ready : BitVec 1
+  payload : Payload
+
+def ReadyValidSample.transfers (sample : ReadyValidSample Payload) : List Payload :=
+  transferred (sample.valid &&& sample.ready) sample.payload
+
+/-- A valid-first producer retains valid and payload across a stalled edge. -/
+def ReadyValidSample.stableAfterStall
+    (current next : ReadyValidSample Payload) : Prop :=
+  current.valid = 1#1 → current.ready = 0#1 →
+    next.valid = 1#1 ∧ next.payload = current.payload
+
+/-- A direct ready/valid connection preserves every observable field. -/
+structure ReadyValidLink (Payload : Type) where
+  source : ReadyValidSample Payload
+  sink : ReadyValidSample Payload
+  validConnected : source.valid = sink.valid
+  readyConnected : source.ready = sink.ready
+  payloadConnected : source.payload = sink.payload
+
+/-- A directly connected producer and consumer observe the same transfer. -/
+theorem ReadyValidLink.transfers_eq (link : ReadyValidLink Payload) :
+    link.source.transfers = link.sink.transfers := by
+  simp [ReadyValidSample.transfers, link.validConnected, link.readyConnected,
+    link.payloadConnected]
+
+/-- A direct link transports a producer's stable-under-stall guarantee. -/
+theorem ReadyValidLink.preservesStalledOffer
+    (current next : ReadyValidLink Payload)
+    (stable : current.source.stableAfterStall next.source) :
+    current.sink.stableAfterStall next.sink := by
+  intro valid stalled
+  have sourceValid := current.validConnected.trans valid
+  have sourceStalled := current.readyConnected.trans stalled
+  obtain ⟨nextValid, nextPayload⟩ := stable sourceValid sourceStalled
+  exact ⟨next.validConnected.symm.trans nextValid,
+    next.payloadConnected.symm.trans (nextPayload.trans current.payloadConnected)⟩
+
+/-- Compose two links whose intermediate observations are identical. -/
+theorem ReadyValidLink.transfers_eq_of_chain
+    (first second : ReadyValidLink Payload)
+    (connected : first.sink = second.source) :
+    first.source.transfers = second.sink.transfers := by
+  calc
+    first.source.transfers = first.sink.transfers := first.transfers_eq
+    _ = second.source.transfers := by rw [connected]
+    _ = second.sink.transfers := second.transfers_eq
+
+/-- Transfer streams agree across any finite sequence of direct links. -/
+def ReadyValidLink.sourceTrace (trace : List (ReadyValidLink Payload)) : List Payload :=
+  trace.flatMap fun link => link.source.transfers
+
+def ReadyValidLink.sinkTrace (trace : List (ReadyValidLink Payload)) : List Payload :=
+  trace.flatMap fun link => link.sink.transfers
+
+theorem ReadyValidLink.traceTransfers_eq (trace : List (ReadyValidLink Payload)) :
+    ReadyValidLink.sourceTrace trace = ReadyValidLink.sinkTrace trace := by
+  induction trace with
+  | nil => rfl
+  | cons link rest ih =>
+    change link.source.transfers ++ ReadyValidLink.sourceTrace rest =
+      link.sink.transfers ++ ReadyValidLink.sinkTrace rest
+    rw [link.transfers_eq, ih]
+
 /-- Materialize the indexed FIFO view in delivery order. -/
 def FifoView.contents (view : FifoView State Data k) (s : State) : List Data :=
   List.ofFn fun i : Fin (view.used s).toNat => view.item s (BitVec.ofNat k i.val)
@@ -177,6 +244,54 @@ structure StreamContract (q : ReadyValidStream State Input Data) : Prop where
     q.sound (q.step s i) ∧
       q.deliver s i ++ q.contents (q.step s i) = q.contents s ++ q.accept s i
 
+/-- Cancel the internal transfer on one edge. The downstream's retained
+items will be delivered before the upstream's retained items. -/
+theorem StreamContract.cascadeEdge
+    {Data : Type}
+    {sourceAccepted middleDelivered middleAccepted sinkDelivered : List Data}
+    {upstreamBefore upstreamAfter downstreamBefore downstreamAfter : List Data}
+    (upstream : middleDelivered ++ upstreamAfter = upstreamBefore ++ sourceAccepted)
+    (downstream : sinkDelivered ++ downstreamAfter = downstreamBefore ++ middleAccepted)
+    (connected : middleAccepted = middleDelivered) :
+    sinkDelivered ++ (downstreamAfter ++ upstreamAfter) =
+      (downstreamBefore ++ upstreamBefore) ++ sourceAccepted := by
+  calc
+    sinkDelivered ++ (downstreamAfter ++ upstreamAfter) =
+        (sinkDelivered ++ downstreamAfter) ++ upstreamAfter := by rw [List.append_assoc]
+    _ = downstreamBefore ++ (middleDelivered ++ upstreamAfter) := by
+      rw [downstream, connected, List.append_assoc]
+    _ = (downstreamBefore ++ upstreamBefore) ++ sourceAccepted := by
+      rw [upstream, List.append_assoc]
+
+/-- Combine stream conservation equations when the intermediate streams agree. -/
+theorem StreamContract.cascadeConservation
+    {Data : Type}
+    {sourceAccepted middleDelivered middleAccepted sinkDelivered : List Data}
+    {upstreamRetained downstreamRetained : List Data}
+    (upstream : middleDelivered ++ upstreamRetained = sourceAccepted)
+    (downstream : sinkDelivered ++ downstreamRetained = middleAccepted)
+    (connected : middleAccepted = middleDelivered) :
+    sinkDelivered ++ downstreamRetained ++ upstreamRetained = sourceAccepted := by
+  simpa only [List.append_assoc, List.nil_append] using
+    StreamContract.cascadeEdge (upstreamBefore := []) (downstreamBefore := [])
+      upstream downstream connected
+
+/-- Compose stream laws across a directly connected ready/valid path. The
+link's cycle-by-cycle payload, valid, and ready equalities establish that the
+downstream accepted exactly the stream delivered by the upstream. -/
+theorem StreamContract.cascadeAcrossLinks
+    {Data : Type}
+    (links : List (ReadyValidLink Data))
+    {sourceAccepted sinkDelivered : List Data}
+    {upstreamRetained downstreamRetained : List Data}
+    (upstream : ReadyValidLink.sourceTrace links ++ upstreamRetained =
+      sourceAccepted)
+    (downstream : sinkDelivered ++ downstreamRetained =
+      ReadyValidLink.sinkTrace links) :
+    sinkDelivered ++ downstreamRetained ++ upstreamRetained = sourceAccepted :=
+  StreamContract.cascadeConservation upstream downstream
+    (ReadyValidLink.traceTransfers_eq links).symm
+
 theorem StreamContract.conservesTrace {q : ReadyValidStream State Input Data}
     (h : StreamContract q) (s : State) (inputs : List Input)
     (sound : q.sound s) (active : ∀ i ∈ inputs, q.clear i = 0#1) :
@@ -246,5 +361,77 @@ theorem StreamContract.drainLength {q : ReadyValidStream State Input Data}
     change (q.contents (q.run (q.step s i) (List.replicate n i))).length = _
     rw [ih _ nextSound, nextSize]
     omega
+
+/-- Whether the first stage in a ready/valid pipeline can accept a beat. -/
+def pipelineReady : List Bool → Bool → Bool
+  | [], downstreamReady => downstreamReady
+  | occupied :: rest, downstreamReady =>
+    !occupied || pipelineReady rest downstreamReady
+
+/-- The valid bits after one edge of a chain of registered ready/valid
+stages. Each stage either retains its value under backpressure or takes the
+valid bit of its predecessor. -/
+def pipelineNextOccupied : List Bool → Bool → Bool → List Bool
+  | [], _, _ => []
+  | occupied :: rest, inputValid, downstreamReady =>
+    let ready := !occupied || pipelineReady rest downstreamReady
+    (if ready then inputValid else occupied) ::
+      pipelineNextOccupied rest occupied downstreamReady
+
+/-- The valid bit at the output end of a pipeline. -/
+def pipelineOutputValid : List Bool → Bool
+  | [] => false
+  | [occupied] => occupied
+  | _ :: rest => pipelineOutputValid rest
+
+/-- The number of occupied stages in a pipeline. -/
+def pipelineCount (occupied : List Bool) : Nat :=
+  (occupied.map Bool.toNat).sum
+
+/-- Whether a beat is accepted by a nonempty pipeline. -/
+def pipelineAccepts (occupied : List Bool) (inputValid downstreamReady : Bool) : Bool :=
+  match occupied with
+  | [] => false
+  | _ :: _ => inputValid && pipelineReady occupied downstreamReady
+
+/-- A chain of registered stages conserves its count: the next count plus
+the beat delivered is the current count plus the beat accepted. This holds
+for every pipeline depth and every ready/valid combination. -/
+theorem pipelineNext_count (occupied : List Bool) (inputValid downstreamReady : Bool) :
+    pipelineCount (pipelineNextOccupied occupied inputValid downstreamReady) +
+        (pipelineOutputValid occupied && downstreamReady).toNat =
+      pipelineCount occupied +
+        (pipelineAccepts occupied inputValid downstreamReady).toNat := by
+  induction occupied generalizing inputValid with
+  | nil =>
+    simp [pipelineNextOccupied, pipelineCount, pipelineOutputValid, pipelineAccepts]
+  | cons current rest ih =>
+    cases rest with
+    | nil =>
+      cases current <;> cases inputValid <;> cases downstreamReady <;>
+        decide
+    | cons next tail =>
+      have tailCount := ih current
+      cases current <;> cases next <;> cases inputValid <;>
+        cases hReady : pipelineReady tail downstreamReady <;>
+        simp [pipelineNextOccupied, pipelineCount, pipelineOutputValid,
+          pipelineReady, pipelineAccepts, hReady] at tailCount ⊢ <;>
+        omega
+
+/-- A full pipeline with no downstream readiness refuses input and holds
+every stage, independently of its depth. -/
+theorem pipelineFull_stalls (occupied : List Bool)
+    (full : ∀ bit ∈ occupied, bit = true) (inputValid : Bool) :
+    pipelineReady occupied false = false ∧
+      pipelineNextOccupied occupied inputValid false = occupied := by
+  induction occupied generalizing inputValid with
+  | nil => simp [pipelineReady, pipelineNextOccupied]
+  | cons current rest ih =>
+    have currentFull := full current List.mem_cons_self
+    have restFull : ∀ bit ∈ rest, bit = true := fun bit present =>
+      full bit (List.mem_cons_of_mem _ present)
+    subst current
+    have restStalls := ih restFull true
+    simp [pipelineReady, pipelineNextOccupied, restStalls.1, restStalls.2]
 
 end RohdHcl.Spec

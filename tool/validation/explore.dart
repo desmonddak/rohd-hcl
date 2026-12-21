@@ -59,8 +59,8 @@ String _simulationSources(String program) {
     File('$_generated/rohd_hcl_builders.g.dart'),
     File('tool/validation/exploration_support.dart'),
   ];
-  for (final package in (packages['packages'] as List)
-      .cast<Map<String, dynamic>>()) {
+  for (final package
+      in (packages['packages'] as List).cast<Map<String, dynamic>>()) {
     final descriptor = resolved[package['name']] as YamlMap?;
     // Hosted dependencies are pinned by the lock file. Workspace, path,
     // and SDK packages are read as source.
@@ -77,11 +77,13 @@ String _simulationSources(String program) {
         .where((file) => file.path.endsWith('.dart')));
   }
   sources.sort((a, b) => a.path.compareTo(b.path));
-  return sha256.convert(utf8.encode(jsonEncode([
-    Platform.version,
-    for (final file in sources)
-      [file.path, sha256.convert(file.readAsBytesSync()).toString()],
-  ]))).toString();
+  return sha256
+      .convert(utf8.encode(jsonEncode([
+        Platform.version,
+        for (final file in sources)
+          [file.path, sha256.convert(file.readAsBytesSync()).toString()],
+      ])))
+      .toString();
 }
 
 String _compiledWorker(String program, String sources) {
@@ -91,7 +93,13 @@ String _compiledWorker(String program, String sources) {
     final temporary = File('${compiled.path}.$pid.tmp');
     try {
       _run([
-        'compile', 'kernel', '-p', _packageConfig, '-o', temporary.path, program
+        'compile',
+        'kernel',
+        '-p',
+        _packageConfig,
+        '-o',
+        temporary.path,
+        program
       ], 'Compiling the exploration worker');
       temporary.renameSync(compiled.path);
     } finally {

@@ -25,13 +25,19 @@ const _imports = ['RohdHcl.Spec.Associative'];
 const _opens = ['RohdHcl.Spec.Associative'];
 
 Cam<Logic> _legacy(int entries, int ports) => Cam<Logic>(
-  Logic(),
-  Logic(),
-  [for (var p = 0; p < ports; p++) TagInterface(widthFor(entries), _keyWidth)],
-  [for (var p = 0; p < ports; p++) TagInterface(widthFor(entries), _keyWidth)],
-  numEntries: entries,
-  enableValidTracking: true,
-);
+      Logic(),
+      Logic(),
+      [
+        for (var p = 0; p < ports; p++)
+          TagInterface(widthFor(entries), _keyWidth)
+      ],
+      [
+        for (var p = 0; p < ports; p++)
+          TagInterface(widthFor(entries), _keyWidth)
+      ],
+      numEntries: entries,
+      enableValidTracking: true,
+    );
 
 ParallelAssociativeMemory _parallel(
   int entries,
@@ -106,7 +112,9 @@ theorem migration_step (s : $cam.State) (t : $table.State)
   simp only [$cam.stepRefines, $table.stepRefines, $cam.refStep, $table.refStep,
     state, writes, reset]
 
-${[for (var p = 0; p < lookups; p++) '''
+${[
+    for (var p = 0; p < lookups; p++)
+      '''
 theorem migration_lookup_$p (s : $cam.State) (t : $table.State)
     (i : $cam.In) (j : $table.In)
     (state : $cam.table s = $table.table t)
@@ -115,7 +123,8 @@ theorem migration_lookup_$p (s : $cam.State) (t : $table.State)
     ($cam.cycleIn s i).out.lookup_idx_$p = ($table.cycleIn t j).out.lookup_index_$p := by
   simp only [$cam.cycleIn, $table.cycleIn, $cam.lookup_$p, $table.lookup_$p,
     state, query, enable, and_self]
-'''].join('\n')}
+'''
+  ].join('\n')}
 ''';
 }
 
@@ -143,7 +152,8 @@ void main() {
   tearDown(Simulator.reset);
 
   for (final (entries, ports) in [(1, 1), (3, 2)]) {
-    test('$entries-entry CAM migration preserves enabled known-bit lookup '
+    test(
+        '$entries-entry CAM migration preserves enabled known-bit lookup '
         'and indexed updates', () async {
       final cam = await _model(_legacy(entries, ports), 'LegacyCamE$entries');
       final parallel = await _model(
@@ -155,17 +165,18 @@ void main() {
         ),
         'ParallelE$entries',
       );
-      await (LeanChecks()..add(
-            cam,
-            '''
+      await (LeanChecks()
+            ..add(
+              cam,
+              '''
 ${associativeCertificate(cam, cam.top)}
 ${associativeCertificate(parallel, parallel.top)}
 ${_migration(cam, parallel, ports)}
 ''',
-            others: [parallel],
-            imports: _imports,
-            opens: _opens,
-          ))
+              others: [parallel],
+              imports: _imports,
+              opens: _opens,
+            ))
           .run();
     });
   }
@@ -183,8 +194,12 @@ ${_migration(cam, parallel, ports)}
         'ParallelReversed',
       );
       await (LeanChecks()
-            ..add(model, associativeCertificate(model, model.top),
-                imports: _imports, opens: _opens))
+            ..add(
+              model,
+              associativeCertificate(model, model.top),
+              imports: _imports,
+              opens: _opens,
+            ))
           .run();
     },
   );
@@ -212,8 +227,7 @@ ${_migration(cam, parallel, ports)}
       final p = modern.topName;
       final bits = List.generate(
         entries,
-        (index) =>
-            '(Rohd.LV.isTrue s.valid_$index && '
+        (index) => '(Rohd.LV.isTrue s.valid_$index && '
             'Rohd.LV.same s.d0_$index i.lookup_tag_0)',
       ).join(', ');
       final proof = old.bvDecideTactic(
@@ -223,9 +237,10 @@ ${_migration(cam, parallel, ports)}
           ...associativeLookupDefinitions,
         ],
       );
-      await (LeanChecks()..add(
-            old,
-            '''
+      await (LeanChecks()
+            ..add(
+              old,
+              '''
 def $c.exactMatches (s : $c.State) (i : $c.In) : List Bool :=
   [$bits]
 
@@ -244,10 +259,10 @@ def parallelClear := $p.stepIn $p.init { parallelWrite with reset := Rohd.LV.ofB
 #guard Rohd.LV.same
   ($p.cycleIn ($p.stepIn parallelClear parallelWrite) parallelWrite).out.lookup_hit_0 (Rohd.LV.allX 1)
 ''',
-            others: [modern],
-            imports: _imports,
-            opens: _opens,
-          ))
+              others: [modern],
+              imports: _imports,
+              opens: _opens,
+            ))
           .run();
     },
   );

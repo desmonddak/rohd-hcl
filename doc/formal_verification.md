@@ -16,7 +16,9 @@ things remain out of reach of simulation:
   (exact latency, no lost or duplicated beats, correct backpressure) belong to
   the composition, not to any leaf.
 - **Parameters.** Sweeping every legal width is a sweep over instances. A
-  model whose payload width is a variable is proved once for all of them.
+  model whose payload width is a variable is proved once for all of them,
+  and a depth is covered by induction; see
+  [Covering a parameter space](#covering-a-parameter-space).
 
 ## Layers
 
@@ -35,9 +37,89 @@ installed: `lean/lakefile.toml` here requires a package `rohd` at
 support writes, naming the installed sources. It also writes
 `lean/lean-toolchain`, so that ROHD decides the version of Lean.
 
+### Reusing the current ROHD foundation
+
+HCL imports ROHD theorems directly through that dependency; do not copy them
+into `RohdHcl`. The resolved Dart `rohd` package must contain the same sources
+that the generated Lake package builds. A local dependency override is useful
+while developing the two repositories together, but is not a proof certificate.
+
+The reusable foundation now includes:
+
+| ROHD import | Reusable guarantees |
+| --- | --- |
+| `Rohd.Spec.Arith`, `Rohd.Spec.Gates` | Width-independent two-state arithmetic and primitive meanings |
+| `Rohd.Spec.Bitwise`, `Rohd.Spec.FourStateRegions` | Exact four-state bit/reduction definedness, controlling-bit and exceptional regions, Z-to-X normalization, conditional and register/event contracts |
+| `Rohd.Spec.Layouts`, `Rohd.Spec.ArrayPermutation`, `Rohd.Spec.ArrayEventBank` | Recursive typed codecs, inverse-certified permutations and counted independent register-event domains, subject to their checked hardware annotations |
+| `Rohd.Spec.Sequential`, `Rohd.Spec.ReadyValid` | One-step-to-arbitrary-run refinement, elastic FIFO conservation, safety and explicitly assumed progress/deadlines |
+
+`LeanParameterization` declares parameter values, symbolic port/field widths,
+child substitutions and legal constraints. A concrete seed checks the actual
+built wiring; the theorem must still quantify over the declared parameters.
+Changing topology, field types, clock/reset wiring or read/write-port counts
+requires the corresponding structural binding, not merely another seed.
+
+Parameter-space declarations and certificates also come directly from
+`package:rohd/lean.dart`. The former local pilot implementation is now a
+compatibility re-export, so both packages share the same coverage types and
+reject theorem-free or empty bindings.
+The zero-stage wire and one-bit adder regions explicitly name the
+kernel-audited theorems established by their bindings.
+
+The shared `proveLeanClaimsFromContracts` helper preserves its finite defaults
+and additionally accepts:
+
+- `synthesizer`: a factory selecting parameterization, `fourState` and/or `eventDriven` modes.
+- `proof`: explicit width-independent tactics instead of the default finite `bv_decide`.
+- `kernelChecked: true`: audit the final claim, parent link and every child obligation against the permitted standard axioms.
+- `hardwareChecks`: replay checks on the unabstracted hardware. This is required for sequential models; event mode needs settled event replay rather than synthesized sampling edges.
+
+Multiline tactics are supported. A custom parent tactic never bypasses child
+checks. A reference contract must preserve symbolic parameter names, port
+expressions and validity-evidence interfaces; initialization correspondence
+must be established separately from its one-step state map. The ready/valid
+reference helper now preserves nested payload types and independently sized
+fields rather than flattening them into seed-sized storage.
+
+The focused integration tests in `test/formal/hcl/lean_rohd_reuse_test.dart`
+establish these representative chains:
+
+| HCL hardware | Checked reuse and boundary |
+| --- | --- |
+| `NativeAdder` inside an arithmetic parent | All positive operand widths; checked wide-sum child contract and parent cancellation, with kernel-audited child/link/parent proofs |
+| `ReadyValidRegister` carrying a nested payload | Independent positive data/tag widths; checked two-state reference contract, ready/valid equations and stored-payload stability under backpressure |
+| `RegisterFile`, one entry, one write/read port, enabled address zero | All positive payload widths; actual RTL event-state binding to `FourEvent`, explicit X initialization, read-output correspondence and arbitrary settled histories via `runState_refines`; raw RTL and ROHD replay retains startup and unsafe-control differences |
+
+The seeds 1, 8 and 65 (with independent tag widths for the typed example) are
+replay/binding cases, not the extent of the quantified proofs. Storage uses
+ROHD's `xor_zero_normalizes`: writing Z stores X. Its event theorem models RTL;
+ROHD agreement still needs the clock/control assumptions of `FourEvent`.
+The existing two-state `ReferenceMemory`/`invalidConstantsAsZero` abstraction
+has **not** been promoted to four-state correctness or arbitrary RF geometry.
+
+`RohdHcl.Spec.ElasticPipeline` uses ROHD's ready, step, reset, and contents
+definitions directly, adapting the one-bit controls to Booleans.
+`slotsStep_conserves` reuses ROHD's conservation theorem. Its `slotsOut` is
+the stored offer: HCL's `slotsOut []` is empty, whereas ROHD's zero-stage
+elastic model passes its input through. `RohdHcl.Spec.ShiftChain` similarly
+reuses ROHD's identity pipeline shift and its list laws. The generated-stage
+and pipeline bindings remain separate obligations.
+
+Run the integration tests with required Lean:
+
+```shell
+ROHD_REQUIRE_LEAN=1 dart test test/formal/hcl/lean_rohd_reuse_test.dart --no-retry
+```
+
+This is a reusable foundation, not verification of every HCL generator.
+Four-state protocol composition, arbitrary memory geometries, physical CDC,
+metastability/reset-release, net resolution, general derived triggers and
+external RTL require their own contracts and are not certified by these tests.
+
 ## What is generated
 
-Every signal becomes a two-state `BitVec`. For each hierarchical module
+By default a signal becomes a two-state `BitVec`; `fourState: true` instead
+retains both rails in `Rohd.LV`. For each hierarchical module
 definition there is one Lean module, placed under `lean/<library>/Gen/` (`Rohd` by
 default; HCL tests use `LeanSynthesizer(library: 'RohdHcl')`):
 
@@ -102,11 +184,10 @@ huge value. The proof tactics rewrite them to the core operators.
   bits is an error unless `LeanSynthesizer(invalidConstantsAsZero: true)` is
   used; properties must then not depend on that value.
   [Four-state models](#four-state-models) represent `X` and `Z`.
-- A register with an asynchronous reset reads as its reset value for as long
+- In default sampled mode, a register with an asynchronous reset reads as its reset value for as long
   as the reset is asserted, so its outputs depend on the reset within the
   cycle. The reset value must be constant; a signal is rejected.
-- Each `Sequential` is assumed to have one clock (more are rejected). Clock
-  inputs are carried but unused.
+- In default sampled mode each `Sequential` has one clock and clock inputs are carried but unused. Opt-in `eventDriven` mode tracks direct trigger histories, supports checked multiple trigger domains and synchronous/asynchronous reset events, and requires settled data/control changes; see ROHD's formal guide for its exact supported wiring.
 - Division and modulo by zero follow Lean `BitVec` semantics, and a
   `Combinational` receiver left unassigned on some path evaluates to zero
   there; ROHD reports `X` in both cases.
@@ -121,8 +202,16 @@ huge value. The proof tactics rewrite them to the core operators.
   output does not depend on that input (a counter around an asynchronously
   reset register, for example): the output is then evaluated from just the
   inputs it depends on.
+- A path of about a thousand gates within one definition overflows the
+  translator's stack; see
+  [A definition too large to elaborate](#a-definition-too-large-to-elaborate).
 
 ## Coverage of ROHD
+
+The following inventory describes the original finite, known-input baseline.
+It is not a certificate for every generator or four-state value region.
+The current symbolic/exceptional/event contracts are summarized above and
+specified in ROHD's formal verification guide.
 
 Two independent things are established for every ROHD construct the
 synthesizer accepts, and the tests fail if either is missing for any of them.
@@ -407,7 +496,9 @@ At other sizes the record is taken to be the hardware because it is read
 from the same connections that the translator reads. It does not depend on
 the operation or the payload: an adder's network over
 `GeneratePropagate` records has the record of the same network over single
-bits.
+bits. For a network inside a `ParallelPrefixAdder`, Lean checks the record
+against the hardware at whatever width is built; see
+[Adders of every width](#adders-of-every-width).
 
 A simulation cannot stand in for the certificate. A network that gives the
 operation its arguments the wrong way round, or combines an input twice,
@@ -661,6 +752,15 @@ and that this tree does is what its
 step is checked in Dart, not by Lean, at those sizes: the record of a tree
 is tied to the hardware in Lean only up to 27 input bits.
 
+The two records can also be composed. `CompressionRecord.output_adds_BitSumProduct`
+proves that a certified partial-product record followed by a certified
+compression tree has output rows equal to the operand product modulo their
+width. `lean_hcl_partial_product_test.dart` pilots this at 4 by 4 bits: Lean
+ties the generated partial-product bits to their record, ties the compressor
+outputs to its record, and proves the bridge between the two input lists.
+This stops at the compressor's two output rows; it does not yet include the
+final adder or prove the full multiplier output from these composed records.
+
 Rows that do not add up to the product are refused before any proof is
 written, and by Lean when asked directly: of signed operands whose rows are
 not sign extended, `bv_decide` gives a pair whose product is wrong.
@@ -673,6 +773,264 @@ wrongly in many bits wherever the last row's sign lands beyond the
 extension of the first, and now uses the rectangular form there. Neither
 case is reached by a component of the library.
 
+### Covering a parameter space
+
+A proof by `bv_decide` is of one configuration: it covers every input and
+state of it, and says nothing of another width or depth. A component is
+proved across its parameters when its theorems are general in them. What
+is then left for one configuration is its *binding*: a check, with no
+search, that the hardware as built is an instance of what the theorems
+are about. Each parameter is covered in one of three ways:
+
+| Coverage | When | What is checked of a configuration |
+| --- | --- | --- |
+| Symbolic | The hardware does the same to a signal at every value, as to a payload of any width. [One definition](#one-proof-for-every-width) serves them all and the theorems quantify over the value | Nothing new: the binding has the same text at every value, so one that is recorded serves the rest |
+| Inductive | The hardware is built differently at each value, as a chain is at each depth. A recursive model written by hand, and theorems proved of it by induction, cover every value | One lemma for that value, which opens only the connections between the parts |
+| Enumerated | The parameter has a few values, such as whether a port is present | A binding for each |
+
+ROHD's `ParameterSpace`, exported by `package:rohd/lean.dart` and the local
+[`parameter_space.dart`](../test/formal/hcl/parameter_space.dart) compatibility shim, declares
+this for a component: its parameters; the regions that are proved, each
+with its theorems and its binding; and the regions that are not, each
+with the reason. The regions may not overlap. `certify(configuration)`
+finds the region of a configuration and checks its binding. In a gap it
+reports the reason and certifies nothing. `structureOf(configuration)` is
+the text of the binding: configurations with the same text are one
+structure, which is how a parameter is seen to be symbolic and how the
+edge of a region is found.
+
+The [pilot](../test/formal/hcl/lean_hcl_parameter_space_test.dart) declares
+three components in
+[`component_parameter_spaces.dart`](../test/formal/hcl/component_parameter_spaces.dart),
+and the plain adders are declared [below](#adders-of-every-width):
+
+| Component | Proved for | What is proved | Gaps |
+| --- | --- | --- | --- |
+| `ShiftRegister` | a plain payload of any width; any depth; with and without an enable; with no reset or a synchronous reset to zero | the whole state after any run of enabled edges; a latency of exactly the depth; an edge that is not enabled changes nothing; a reset sets every stage to zero; the output and each tap is its stage. With no stages, the output is the input | asynchronous reset; a reset value other than zero; a structured payload; a payload of no bits |
+| `ReadyValidRegister` | a plain payload of any width | as the pipeline, at one stage; the four status outputs say whether a beat is held | a structured payload; a payload of no bits |
+| `ReadyValidElasticPipeline` | registered stages; a plain payload of any width; any depth | beats leave in the order they entered, none lost and none repeated, on any run between resets and under any backpressure; an empty pipeline offers a beat exactly `depth` edges after taking it, whatever is offered behind it and whatever the consumer does, and nothing before; full and not read, it refuses a beat and holds every stage; a reset empties it; `occupancy` is the number of beats held after a reset and any run, so `empty` and `full` say what they should | fall-through stages; a structured payload; a payload of no bits |
+
+The models are in
+[`ShiftChain.lean`](../lean/RohdHcl/Spec/ShiftChain.lean) and
+[`ElasticPipeline.lean`](../lean/RohdHcl/Spec/ElasticPipeline.lean). A
+pipeline is a list of stages that each hold a beat or nothing; the list
+may be of any length and the beats of any type. One fact is asked of a
+machine, that it is such a list:
+
+```lean
+structure ElasticPipelineView.Refines (view : ElasticPipelineView State Input Data)
+    (depth : Nat) : Prop where
+  positive : 0 < depth
+  depth : ∀ s, (view.slots s).length = depth
+  edge : ∀ s i, view.slots (view.step s i) =
+    slotsEdge (view.slots s) (view.reset i) (offer (view.valid i) (view.data i)) (view.ready i)
+  accepts : ∀ s i, view.upstreamReady s i = slotsReady (view.slots s) (view.ready i)
+  offers : ∀ s i, offer (view.downstreamValid s i) (view.downstreamData s i) =
+    slotsOut (view.slots s)
+```
+
+Every law in the table follows from it for any `depth` and `Data`, by
+induction on the list. The order of beats is the
+[stream contract](#comparing-queue-streams-without-fixing-latency) of the
+queues, so a pipeline composes with a queue or another pipeline by
+`StreamContract.cascadeAcrossLinks`. The inductive step is the same
+argument: the stages after the first are a shorter pipeline, whose
+accepted beats are what the first stage delivers.
+
+The binding of a pipeline of `depth` stages is the proof of `Refines
+depth` for its generated definition, with the payload width a variable.
+It first proves three laws of the stage definition, for every width: when
+it is ready, what it holds next, and that it offers what it holds. It
+then unfolds only the pipeline's own definition, which is the stages
+connected in a row, rewrites each stage by those laws, and is left with
+the two sides alike. Nothing is searched, and nothing depends on what is
+being proved of the pipeline. Then the general theorems are stated of the
+ports of that hardware, as that the output is valid and is the first beat
+`depth` edges after a reset; these are the certificate. Every theorem
+named, general or of the instance, is checked to rest on Lean's kernel
+alone.
+
+| Binding | Time, when not recorded |
+| --- | --- |
+| `ReadyValidElasticPipeline` of 4, 16, 32 and 64 stages | 2.6 s, 3.9 s, 6.5 s, 7.6 s |
+| `ShiftRegister` with enable and reset, of 16, 64 and 128 stages | 2.7 s, 7.4 s, 29 s |
+| Either, at another width of a depth that is bound | none: the text is the same, and is recorded |
+
+A binding that is wrong is refused: a pipeline of three stages is not
+bound as one of two.
+
+What this does and does not give:
+
+- The theorems need no sweep. They hold at every width and depth, and are
+  proved once, when the Lean library is built.
+- A binding is checked for a structure when it is first used, not for
+  every structure in advance. Nothing in Lean says that the generator, a
+  Dart constructor, builds a row of stages at every depth; the binding
+  says so of the depth that was built. This is the place of the
+  [certificates](#one-theorem-for-every-size-of-a-generator) of prefix
+  networks and compression trees, with the check made by Lean.
+- That a width is symbolic is likewise seen of the widths built: the test
+  compares five from 1 to 200 bits. A configuration whose definition did
+  depend on its width would have a binding of its own text, which is then
+  checked for itself and is not taken from the record.
+- A binding rests on the translator to Lean, as every proof here does.
+
+The edges of the proved regions were found by building, and each is
+tested. A structured payload is packed and unpacked at the ports, so no
+width of it is symbolic and its definition is of one layout. The
+translator has no model of a signal of no bits, though a `ShiftRegister`
+of them can be built. These are gaps, with the fall-through pipeline,
+whose stages are a different module, and the resets the model of the
+shift register does not have.
+
+A configuration in a gap can still be checked by itself, on every input,
+by [whichever of a proof and enumeration costs less](#choosing-between-a-proof-and-enumeration).
+That is a check of the configuration and not of the region. A region of
+finitely many small configurations can be covered that way in full: the
+one-bit adders below are, by cases on their inputs.
+
+#### Adders of every width
+
+An adder is built bit by bit, so its width is an inductive parameter: the
+hardware is different at each width and no one definition serves them all.
+[`Adders.lean`](../lean/RohdHcl/Spec/Adders.lean) says what each generator
+builds at a width `w`, as a recursive function of `w`, and proves that it
+adds, for every `w`:
+
+| Architecture | What the generator builds | Why it adds |
+| --- | --- | --- |
+| `NativeAdder` | the operands and the carry in, each extended by a bit, added | `toNat_add_extended`: no carry is lost in the extra bit |
+| `RippleCarryAdder` | `rippleFrom`: a cell for each bit, taking its carry from the one before | `ripple_toNat`, by induction on the width, for any cell that adds its three bits |
+| `ParallelPrefixAdder` | `prefixAdderSum`: generate and propagate wires for each bit, a network over them, and sum bits from the carries it gives | `prefixAdder_toNat`, for any [certified network](#one-theorem-for-every-size-of-a-generator) of that width, with or without a carry in |
+
+All three come to `bitsValue_carrySum`: sum bits formed from the carries
+of `a + b + carryIn`, with the last carry above them, are that sum. The
+theorems name no width and rest on Lean's kernel alone.
+
+[`adder_parameter_spaces.dart`](../test/formal/hcl/adder_parameter_spaces.dart)
+declares the space, and the
+[test](../test/formal/hcl/lean_hcl_adder_parameter_space_test.dart) binds
+instances of it:
+
+| Region | Covered by |
+| --- | --- |
+| `NativeAdder`, 1 or more bits, with and without a carry in | the theorem and a binding |
+| `RippleCarryAdder` and `ParallelPrefixAdder` with `Ripple`, `Sklansky`, `KoggeStone` or `BrentKung`, 2 or more bits, with and without a carry in | the theorems and a binding |
+| The same five at 1 bit | cases on the 4 or 8 inputs. A one-bit operand is not sliced into bits, so this hardware is not the first of the family the theorems are about |
+| `NativeAdder` of no bits | a gap: it can be built, and the translator has no model of it |
+
+The binding of a width is the statement that the generated definition is
+the recursive function at that width, and is checked by unfolding both
+with the gates left closed, so that only the connections are compared.
+For a prefix adder it is preceded by the check that the record of the
+network is certified. From the binding and the theorem, the certificate
+is the same statement that `bv_decide` proves of one width:
+
+```lean
+theorem KoggeStoneAdder_W64_CarryIn_adds (a b : BitVec 64) (carryIn : BitVec 1) :
+    (KoggeStoneAdder_W64_CarryIn a b carryIn).sum = addWideCarry a b carryIn
+```
+
+The record of a network is no longer taken on trust here. It is read from
+the hardware in Dart, but the binding fails unless the generated
+definition is the adder around the network *as recorded*, so a record
+that misread the hardware is refused. A Kogge-Stone adder is not bound to
+the record of a Brent-Kung network, a prefix adder whose network takes
+its operands in the wrong order has no certified record, and a chain of
+cells that drops a carry is not `rippleFrom`. Each is refused in a few
+seconds. With the gates open the last took ten minutes to refuse, since
+Lean then looks for another way in which the two might agree.
+
+What a binding costs, when it is not recorded, with a carry in:
+
+| Width | `Native` | `RippleCarry` | `Ripple` prefix | `Sklansky` | `KoggeStone` | `BrentKung` |
+| --- | --- | --- | --- | --- | --- | --- |
+| 64 | 2 s | 3 s | 8 s | 10 s | 14 s | 10 s |
+| 128 | 2 s | 6 s | 17 s | 20 s | 26 s | 16 s |
+| 256 | not measured | 20 s | 57 s | 81 s | 170 s or more; [see below](#a-definition-too-large-to-elaborate) | 60 s |
+
+A binding is not cheaper than a search at these widths. `bv_decide`
+proved the Brent-Kung adder at 64, 128 and 256 bits in 3, 8 and 27
+seconds, and the Kogge-Stone adder at 128 bits in 19; the other
+architectures were not compared. What the binding gives instead is that
+the theorem is of every width and is proved once; that an instance rests
+on Lean's kernel alone, where a proof by `bv_decide` also trusts the
+compiled checker of its certificate; and that a wrong instance is refused
+by a comparison, with nothing to time out.
+
+#### A definition too large to elaborate
+
+A Kogge-Stone adder was at first bound to 179 bits and not at 180. The
+cause was in how a model is generated, and was not particular to that
+network or to the theorems.
+
+A generated definition is a chain of `let` bindings, one for each gate
+and slice, and Lean goes one level deeper for each. Generated files set
+`maxRecDepth 4096`. A Kogge-Stone network is a single definition, of
+about 27 bindings for each bit at this size:
+
+| Inputs | `let` bindings | Elaborated at that depth |
+| --- | --- | --- |
+| 128 | 2,691 | yes |
+| 179 | 4,068 | yes |
+| 180 | 4,095 | no: `maximum recursion depth has been reached` |
+| 192 | 4,419 | no |
+| 256 | 6,147 | no |
+
+The other networks stay under the limit to 256 bits. A Sklansky network
+is a definition for each half, and the ripple and Brent-Kung networks
+have fewer operations.
+
+That error is not what was seen at first, because of what follows it.
+The network is then not defined, and Lean goes on to elaborate the adder
+against a name it does not know: every use of an output of the network
+is of a value whose type is not known. Alone, the definition of a
+128-bit adder without its network took 3 GB before Lean's limit on work
+stopped it, in 37 seconds. A check is given twenty times that limit
+(`maxHeartbeats 4000000`), and with it the same definition passed 5.8 GB
+in 97 seconds and was still growing when it was stopped. The runs that
+met this at 192 and 256 bits were stopped at 8, 12 and 24 GB, before
+Lean had printed the first error.
+
+ROHD's translator now writes the depth a definition needs before any
+definition of more than 4,000 bindings, for that definition alone:
+
+```lean
+set_option maxRecDepth 12934 in
+def KoggeStone_… (i0 : BitVec 2) (i1 : BitVec 2) …
+```
+
+A smaller definition is written as it was, so no check that is recorded
+is set aside; raising the depth in the header of every file would have
+changed the text of them all. The 192-bit Kogge-Stone adder is now bound
+in 59 seconds, in 2.0 GB, and is in the test. The 256-bit adder is bound
+too, in 2.4 GB. It took 170 seconds when first tried, and 6 and 13
+minutes in two later runs on a machine that was then in use, so its cost
+is not well measured.
+
+Two things remain:
+
+- A generated definition that fails for another reason can still take
+  memory without limit in what uses it. A check of a large model is best
+  run under a limit on memory until it is known to pass.
+- The translator itself follows each path of gates by recursion, and
+  runs out of stack on a long one: a chain of 500 gates in one
+  definition is translated and a chain of 1,000 is not. No component
+  here was found to have such a path: a prefix network is shallow, and a
+  ripple adder of 256 bits is translated. A much wider ripple adder was
+  not tried.
+
+#### Not covered this way yet
+
+The other adders are still proved at each width in the tables below: the
+compound, ones-complement and sign-magnitude adders, and the prefix
+scans, incrementer and decrementer, which have the certified network and
+no model of what is built around it. So are multipliers: compression
+trees and partial products have the general theorem and the check of an
+instance, without a binding that Lean checks at every size. Nor are the
+queues covered, whose depth sets the widths of their pointers, or
+`ReadyValidFixedLatency`.
+
 ## ROHD-HCL arithmetic
 
 `test/formal/hcl/lean_hcl_arithmetic_test.dart` and
@@ -684,6 +1042,9 @@ random values), most are also replayed through the generated SystemVerilog
 in Icarus Verilog, and the claim is proved with `bv_decide`.
 `proveLeanClaims` in `test/formal/hcl/lean_hcl_test_helpers.dart` does all
 of that for a list of components in one Lean build.
+
+The widths in this table are those proved by `bv_decide`. The adders of
+its first row are also proved [at every width](#adders-of-every-width).
 
 | Components | Proved | Specification (`lean/RohdHcl/Spec/`) |
 | --- | --- | --- |
@@ -782,6 +1143,15 @@ several ways.
 | `FloatingPointAdderSinglePath`, round to nearest even | `Adder.leanContract` below the carry-select and ones-complement wrappers | the six architectures of the inner adder | E2M3 |
 | `ReadyValidElasticPipeline`: a beat comes out after exactly as many cycles as there are stages; a full pipeline that is not read takes nothing and moves nothing; the count of beats is the number of stages holding one, after a reset and after every cycle from then | `readyValidStageContract` | `ReadyValidRegister` | 1 and 3 stages of 8 bits |
 | `Fifo`: see below | `storageContract` | `RegisterFile` | 1, 2, 3, 5, 8 and 32 entries of 8 bits |
+
+For the pipeline, `pipelineNext_count` proves by induction over an arbitrary
+list of occupied stages that each edge preserves the beat count after
+accounting for accepted and delivered beats. `pipelineFull_stalls` likewise
+proves that a full list stalls and holds under downstream backpressure. The
+contract test ties both results to generated pipelines of depth 1 and 3. The
+order of beats, the exact latency and the occupancy count are proved at every
+depth and payload width in
+[Covering a parameter space](#covering-a-parameter-space).
 
 A module that is a cycle late does not meet a contract that is not: the
 check of the submodule fails with the state and input that show it. One
@@ -929,6 +1299,90 @@ edges and the generated RTL through reset, both empty-queue latencies,
 stall, full replacement, wrap, drain, and flush. Other depths,
 register-backed queues, typed payloads, and behavior on unknown inputs are
 not covered by this substitution.
+
+#### Directional ready/valid attachments
+
+The [attachment proof](../test/formal/hcl/lean_hcl_ready_valid_attachments_test.dart)
+checks the generated `ReadyValidIngressAttachmentPolicy` and
+`ReadyValidEgressAttachmentPolicy` wiring for arbitrary payload widths. Lean
+proves ingress ready and accept mapping, egress valid and transfer mapping,
+and payload preservation. The generic `ReadyValidLink` laws state that a
+directly connected source and sink observe the same transfers over any finite
+sampled trace, and that a source's stable-under-stall guarantee passes through
+the link. The generated adapter proofs instantiate those laws: ingress maps
+the source boundary to a core admission action, and egress maps a core offer
+to the downstream boundary. They do not prove that the core itself retains
+its offer.
+
+Within a shared no-clear epoch, `StreamContract.cascadeAcrossLinks` composes
+two components' conservation equations when the downstream accepted trace is
+the upstream delivered trace. It preserves order by placing downstream-
+retained data before upstream-retained data. The test also checks an
+identity-core example where both adapters preserve the same cycle's valid,
+ready, and payload. For a stateful or data-transforming core, its own contract
+must establish the relation between accepted inputs and offered outputs; that
+relation is not inferred from the adapters. Static `ReadyValidContract`
+dependency metadata and whole-network combinational-cycle freedom are not yet
+proved by these Lean laws.
+
+#### Composition invariants
+
+- **Ready/valid:** The [FIFO contract tests](../test/formal/hcl/lean_hcl_fifo_contract_test.dart)
+  also bind a generated three-entry ring queue directly to a registered
+  ready/valid stage at four payload bits. The parent proves that both ends
+  see the same transfer, that reset or flush clears both children, and that
+  the downstream's retained beats precede the upstream's. The one-edge
+  `StreamContract.cascadeEdge` law cancels the shared transfer. The checked
+  child stream contracts then give conservation on every finite prefix
+  after a clear. The output also preserves its valid payload across a stall,
+  even when the upstream queue can still take work. These are sampled,
+  known-bit safety proofs, not a network-wide progress guarantee.
+- **Credit-based:** [`Credit.lean`](../lean/RohdHcl/Spec/Credit.lean) conserves
+  available credits plus forward reservations, retained beats, and credits
+  in flight back to the sender. Each move consumes its pool as of the start
+  of the edge; a return cannot fund a send on that same edge. An epoch starts
+  with all receiver slots available and no traffic or returns in flight.
+  The FIFO test binds credit release to an actual retained dequeue on a
+  one-entry fall-through FIFO: an empty bypass does not release a slot, but
+  a full replacement does. This checks an attachment boundary, not a
+  complete credit sender, return path, or reset protocol.
+- **Scheduled cores:** [`PipelineTiming.lean`](../lean/RohdHcl/Spec/PipelineTiming.lean)
+  proves that serial latencies add and paths of equal latency can join on
+  the same input sample. The [fixed-latency tests](../test/formal/hcl/lean_hcl_fixed_latency_test.dart)
+  bind a generated registered sum followed by a registered inversion:
+  after exactly two shared advancing edges, the result, valid, and tag refer
+  to the same sample. Lean rejects moving the tag a cycle earlier or later.
+  The theorem holds at every position of the sampled, reset-free input
+  sequence; it does not cover independently stalled paths.
+
+#### Fixed-latency tracker: one-cycle pilot
+
+The [tracker proof](../test/formal/hcl/lean_hcl_fixed_latency_test.dart)
+checks a generated `FixedLatencyTracker` with latency 1, initiation interval
+1, and capacity 2. Its invariant bounds outstanding work by capacity, bounds
+completed-but-unretired work by outstanding work, and relates that count to
+the single in-flight completion bit. An induction over arbitrary input traces
+shows the invariant holds from reset. Separate theorems check reset clearing
+and that a completion in the next cycle matches the current accepted pulse,
+when reset is inactive on both edges.
+
+The reset and cycle-alignment theorems are kernel-audited. The concrete
+one-step invariant is checked with `bv_decide`, then lifted to arbitrary
+traces by induction. Other latency, initiation-interval, and capacity values
+are not yet covered.
+
+The same test includes an end-to-end `ReadyValidFixedLatency` pilot: a
+one-cycle identity core, 4-bit payloads and IDs, initiation interval 1, and
+capacity 2. A concrete trace accepts two requests, blocks a third while the
+result queue is full and the consumer is stalled, then accepts that request
+on the same edge the oldest result retires. It checks ordered payload/ID
+results and no error on this trace. From the full, stalled state, a
+kernel-audited fixed-point theorem and induction prove the state remains
+unchanged through any number of cycles with the same stable request and
+downstream backpressure. A `bv_decide` theorem also checks that the request
+remains blocked while the oldest payload and ID remain valid at the output.
+This is not yet a proof for arbitrary request traces or other wrapper
+configurations, latencies, initiation intervals, or capacities.
 
 #### Comparing queue streams without fixing latency
 
@@ -1441,14 +1895,18 @@ for what larger instances cost. Two limits are firm. Multiplier equivalence
 grows quickly: a radix-4 compression-tree multiplier is proved equal to the
 product at 8 bits in 19 seconds and not at 10 bits in 200, which is why a
 multiplier is proved [from its parts](#multipliers-from-their-parts)
-instead. And every proof
+instead. And a proof by `bv_decide`
 is of one instance: symbolic widths cover only operations that are the same
-at every width, so arithmetic built bit by bit is proved width by width.
+at every width, so arithmetic built bit by bit is proved that way width by
+width.
 Prefix networks, compression trees and the partial products of Booth
 encoders are covered at every size by
 [a check of each instance and one theorem](#one-theorem-for-every-size-of-a-generator).
 Proving a generator itself for all widths needs a hand-written model of it
-with induction lemmas, connected to generated instances.
+with induction lemmas, connected to generated instances. This is done for
+the depth of `ShiftRegister` and `ReadyValidElasticPipeline`, whose payload
+width is symbolic, and for the width of the plain adders; see
+[Covering a parameter space](#covering-a-parameter-space).
 An equivalence of two implementations is much cheaper than either against a
 specification, so a wide instance is best reached by proving one
 implementation at a small format and the others equal to it at a large one.

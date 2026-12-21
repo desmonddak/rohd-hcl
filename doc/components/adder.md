@@ -12,6 +12,11 @@ ROHD-HCL supplies:
 - [Compound Adder](#compound-adder)
 - [Native Adder](#native-adder)
 
+The ripple carry, parallel prefix and native adders are
+[proved in Lean to add at every width](../formal_verification.md#adders-of-every-width),
+with and without a carry in. The other adders are proved at the widths
+listed in that document.
+
 ## Ripple Carry Adder
 
 A ripple carry adder is a digital circuit used for binary addition. It consists

@@ -73,6 +73,13 @@ These components expose `capacity`, `occupancy`, `empty`, and `full`; their
 occupancy counts retained entries, not an offer passing through an empty
 fall-through stage. Their downstream interfaces provide an irrevocable offer.
 
+The [Lean proof](../formal_verification.md#covering-a-parameter-space) of
+`ReadyValidRegister` and of the registered `ReadyValidElasticPipeline` holds
+for a plain payload of any width and for any depth: beats are delivered in
+order, none lost or repeated; the empty-pipeline latency is exactly `depth`;
+and `occupancy`, `empty`, and `full` count the retained beats. Fall-through
+stages and structured payloads are not covered by it.
+
 For authors building a custom protocol shell around an action-driven core, see
 [protocol composition](protocol_composition.md).
 
