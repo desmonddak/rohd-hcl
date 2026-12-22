@@ -1344,8 +1344,19 @@ proved by these Lean laws.
   with all receiver slots available and no traffic or returns in flight.
   The FIFO test binds credit release to an actual retained dequeue on a
   one-entry fall-through FIFO: an empty bypass does not release a slot, but
-  a full replacement does. This checks an attachment boundary, not a
-  complete credit sender, return path, or reset protocol.
+  a full replacement does. The same [FIFO contract tests](../test/formal/hcl/lean_hcl_fifo_contract_test.dart)
+  also bind a complete synchronous pilot: a two-entry, non-bypassing FIFO,
+  a one-edge forward register, and a one-edge credit-return register.
+  Shared reset restores both credits and clears all in-flight work. On every
+  subsequent edge, the sender spends only an existing credit and every
+  arrival has room even if the consumer never takes a beat. Each retained
+  dequeue drives the return register once; the sender can spend that credit
+  only after sampling the registered return. The parent uses the FIFO's
+  checked count and release laws without unfolding its storage. A mutant
+  that repeats one return on the next edge violates the budget on a trace
+  starting at reset. Dart, Lean, and generated SystemVerilog also replay a
+  full-buffer stall and recovery. This is a proof of the pilot geometry and
+  timing, not of arbitrary credit interfaces, reset domains, or link delays.
 - **Scheduled cores:** [`PipelineTiming.lean`](../lean/RohdHcl/Spec/PipelineTiming.lean)
   proves that serial latencies add and paths of equal latency can join on
   the same input sample. The [fixed-latency tests](../test/formal/hcl/lean_hcl_fixed_latency_test.dart)

@@ -53,6 +53,27 @@ def actionAllowed (capacity used : BitVec k) (bypass : Bool)
 def usedAfter (used : BitVec k) (enqueue dequeue : BitVec 1) : BitVec k :=
   used + enqueue.setWidth k - dequeue.setWidth k
 
+/-- Legal actions conserve the count in natural numbers, even when the
+intermediate `used + 1` during full replacement wraps. -/
+theorem usedAfter_balance (hw : 0 < k) {capacity used : BitVec k}
+    {bypass : Bool} {push pop : BitVec 1}
+    (legal : actionAllowed capacity used bypass push pop) :
+    (usedAfter used push pop).toNat + pop.toNat = used.toNat + push.toNat := by
+  rcases push.eq_zero_or_eq_one with rfl | rfl <;> rcases pop.eq_zero_or_eq_one with rfl | rfl
+  · simp [usedAfter]
+  · have nonzero := (legal.2 rfl).resolve_right (by simp)
+    have pos := BitVec.toNat_pos_of_ne_zero nonzero
+    have fits : 1#k ≤ used := BitVec.le_def.mpr (by rw [BitVec.toNat_one hw]; omega)
+    have one : (1#1).setWidth k = 1#k := (BitVec.ofNat_toNat k 1#1).symm
+    rw [usedAfter, BitVec.setWidth_zero, BitVec.add_zero, one]
+    change (used - 1#k).toNat + 1 = used.toNat + 0
+    rw [BitVec.toNat_sub_of_le fits, BitVec.toNat_one hw]
+    omega
+  · have room := BitVec.lt_def.mp ((legal.1 rfl).resolve_right (by decide))
+    have fits : used.toNat + 1 < 2 ^ k := by have := capacity.isLt; omega
+    simp [usedAfter, BitVec.toNat_add, Nat.mod_eq_of_lt fits]
+  · rw [usedAfter, BitVec.add_sub_cancel]
+
 /-- Non-reset step: drop the transferred head, preserve every other item
 in order, and append the enqueued item. Empty bypass retains nothing. -/
 def FifoView.Advances (view : FifoView State Data k) (s next : State)

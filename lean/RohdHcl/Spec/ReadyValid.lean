@@ -108,30 +108,6 @@ private theorem subOne_toNat (hw : 0 < k) (x : BitVec k) (pos : 0 < x.toNat) :
   have fits : 1#k ≤ x := BitVec.le_def.mpr (by rw [BitVec.toNat_one hw]; omega)
   rw [BitVec.toNat_sub_of_le fits, BitVec.toNat_one hw]
 
-private theorem toNat_pos_of_nonzero {x : BitVec k} (nonzero : x ≠ 0) : 0 < x.toNat := by
-  have neq := mt BitVec.eq_of_toNat_eq nonzero
-  simpa using Nat.pos_of_ne_zero neq
-
-/-- Legal actions conserve the count in natural numbers, even when the
-intermediate `used + 1` during full replacement wraps. -/
-private theorem usedAfter_balance (hw : 0 < k) {capacity used : BitVec k}
-    {bypass : Bool} {push pop : BitVec 1}
-    (legal : actionAllowed capacity used bypass push pop) :
-    (usedAfter used push pop).toNat + pop.toNat = used.toNat + push.toNat := by
-  rcases push.eq_zero_or_eq_one with rfl | rfl <;> rcases pop.eq_zero_or_eq_one with rfl | rfl
-  · simp [usedAfter]
-  · have nonzero := (legal.2 rfl).resolve_right (by simp)
-    have pos := toNat_pos_of_nonzero nonzero
-    have one : (1#1).setWidth k = 1#k := (BitVec.ofNat_toNat k 1#1).symm
-    rw [usedAfter, BitVec.setWidth_zero, BitVec.add_zero, one]
-    change (used - 1#k).toNat + 1 = used.toNat + 0
-    rw [subOne_toNat hw used pos]
-    omega
-  · have room := BitVec.lt_def.mp ((legal.1 rfl).resolve_right (by decide))
-    have fits : used.toNat + 1 < 2 ^ k := by have := capacity.isLt; omega
-    simp [usedAfter, BitVec.toNat_add, Nat.mod_eq_of_lt fits]
-  · rw [usedAfter, BitVec.add_sub_cancel]
-
 /-- Convert the indexed storage laws into an equation on whole lists.
 In particular, an empty fall-through transfer emits the new beat without
 putting a copy in storage. -/
@@ -164,7 +140,7 @@ theorem FifoView.Advances.conserves {view : FifoView State Data k}
         have nil := (view.contents_eq_nil s).mpr empty
         simp [empty, nil, he]
       · have pos : 0 < (view.contents s).length := by
-          simpa using toNat_pos_of_nonzero empty
+          simpa using BitVec.toNat_pos_of_ne_zero empty
         rw [ite_eq_right empty, List.getElem_append_left pos, view.getElem_contents]
         rfl
     · have offset : (transferred pop output).length ≤ j := by

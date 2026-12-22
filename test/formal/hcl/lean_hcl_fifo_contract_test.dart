@@ -94,6 +94,20 @@ theorem $core.meets : FifoContract $core.view $capacity
 ''';
 }
 
+String _fifoSlotRelease(LeanModel model, Fifo<Logic> fifo) {
+  final core = model.definitionNameOf(fifo);
+  return '''
+theorem $core.creditRelease (s : $core.State) (clk reset write read : BitVec 1)
+    (data : BitVec ${fifo.dataWidth}) (sound : $core.view.sound s) :
+    ($core.cycle s clk reset write data read).out.slotReleased =
+      read &&& ~~~(BitVec.ofBool ($core.view.used s == 0#${fifo.depth.bitLength})) := by
+  have empty : ($core.moore s).empty = BitVec.ofBool ($core.view.used s == 0#${fifo.depth.bitLength}) :=
+    $core.meets.empty s sound
+  change read &&& ~~~($core.moore s).empty = _
+  rw [empty]
+''';
+}
+
 /// Proves the wrapper using its generated wiring and hypotheses from
 /// [Fifo]. None of these proofs unfold the child FIFO or its memory.
 String _fromFifoContract(LeanModel model, Fifo<Logic> fifo, {Module? wrapper}) {
@@ -459,6 +473,264 @@ Future<LeanModel> _model(Module wrapper, String name) async {
       name: name);
 }
 
+class _RegisteredCreditLoop extends Module {
+  static const capacity = 2;
+  static final countWidth = capacity.bitLength;
+  late final Fifo<Logic> receiver;
+
+  _RegisteredCreditLoop(Logic clk, {bool duplicateReturn = false})
+      : super(
+            definitionName: duplicateReturn
+                ? 'RegisteredCreditLoopDuplicateReturn'
+                : 'RegisteredCreditLoop') {
+    final clock = addInput('clk', clk);
+    final reset = addInput('reset', Logic());
+    final valid = addInput('request_valid', Logic());
+    final data = addInput('request_data', Logic(width: _width), width: _width);
+    final take = addInput('take', Logic());
+    final available = Logic(name: 'available_count', width: countWidth);
+    final sent = mux<Logic>(reset, Const(0), valid & ~available.eq(0));
+    final forwardValid = flop(clock, sent, reset: reset, name: 'forward_valid');
+    final forwardData = flop(clock, data, reset: reset, name: 'forward_data');
+    final arrived = mux<Logic>(reset, Const(0), forwardValid);
+    final dequeue = Logic(name: 'dequeue');
+    final fifo = FifoCoreFunctor<Logic>(depth: capacity).construct(
+      FifoCoreRequest(
+        clk: clock,
+        reset: reset,
+        enqueue: arrived,
+        payload: forwardData,
+        dequeue: dequeue,
+      ),
+      name: 'receiver',
+    );
+    receiver = fifo.module;
+    dequeue <= mux<Logic>(reset, Const(0), take & fifo.outputValid);
+    final returned =
+        flop(clock, fifo.slotReleased, reset: reset, name: 'return_register');
+    final credit = duplicateReturn
+        ? returned | flop(clock, returned, reset: reset, name: 'repeat_return')
+        : returned;
+    available <=
+        flop(
+          clock,
+          available -
+              sent.zeroExtend(countWidth) +
+              credit.zeroExtend(countWidth),
+          reset: reset,
+          resetValue: capacity,
+          name: 'credit_count',
+        );
+
+    addOutput('available', width: countWidth) <= available;
+    addOutput('forward_valid') <= forwardValid;
+    addOutput('forward_data', width: _width) <= forwardData;
+    addOutput('return_credit') <= credit;
+    addOutput('sent') <= sent;
+    addOutput('arrived') <= arrived;
+    addOutput('dequeued') <= dequeue;
+    addOutput('released') <= fifo.slotReleased;
+    addOutput('can_receive') <= fifo.canEnqueue;
+    addOutput('result_valid') <= fifo.outputValid;
+    addOutput('result', width: _width) <= fifo.output;
+  }
+}
+
+String _creditLoopView(LeanModel model, Fifo<Logic> fifo) {
+  final t = model.topName;
+  final core = model.definitionNameOf(fifo);
+  final receiver = model.instanceNameOf(fifo);
+  return '''
+def $t.budget (s : $t.State) : Credit.State :=
+  let pins := $t.moore s
+  ⟨pins.available.toNat, pins.forward_valid.toNat, ($core.view.used s.$receiver).toNat,
+    pins.return_credit.toNat⟩
+
+theorem $t.singleReleaseBudget :
+    let idle : $t.In := { clk := 0, reset := 0, request_valid := 0, request_data := 0, take := 0 }
+    let s := $t.runState $t.init
+      [{idle with reset := 1}, {idle with request_valid := 1, request_data := 5},
+        idle, {idle with take := 1}, idle]
+    ($t.budget s).total = ${fifo.depth} := by
+  decide +kernel
+''';
+}
+
+String _creditLoopProof(LeanModel model, Fifo<Logic> fifo) {
+  final t = model.topName;
+  final core = model.definitionNameOf(fifo);
+  final receiver = model.instanceNameOf(fifo);
+  final capacity = fifo.depth;
+  final k = capacity.bitLength;
+  final cap = '$capacity#$k';
+  final used = '($core.view.used s.$receiver)';
+  final args = 's.$receiver i.clk i.reset o.arrived o.forward_data o.dequeued';
+  final next = '($t.stepIn s i)';
+  return '''
+def $t.sound (s : $t.State) : Prop :=
+  $core.view.sound s.$receiver ∧ ($t.budget s).total = $capacity
+
+def $t.actions (s : $t.State) (i : $t.In) : Credit.Actions :=
+  let o := ($t.cycleIn s i).out
+  ⟨o.sent.toNat, o.arrived.toNat, o.released.toNat, o.return_credit.toNat⟩
+
+theorem $t.fifoWires (s : $t.State) (i : $t.In) :
+    let o := ($t.cycleIn s i).out
+    $next.$receiver = $core.ports.step $args ∧
+      o.can_receive = $core.ports.canEnqueue $args ∧
+      o.result_valid = $core.ports.outputValid $args ∧
+      o.released = ($core.cycle $args).out.slotReleased :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+theorem $t.linkStep (s : $t.State) (i : $t.In) (active : i.reset = 0#1) :
+    let o := ($t.cycleIn s i).out
+    let next := $t.moore $next
+    o.sent = (i.request_valid &&& ~~~(BitVec.ofBool (o.available == 0#$k))) ∧
+      o.arrived = o.forward_valid ∧ o.dequeued = (i.take &&& o.result_valid) ∧
+      next.available = o.available - o.sent.setWidth $k + o.return_credit.setWidth $k ∧
+      next.forward_valid = o.sent ∧ next.forward_data = i.request_data ∧
+      next.return_credit = o.released := by
+  rcases i with ⟨clk, reset, valid, data, take⟩
+  change reset = 0#1 at active
+  subst reset
+  refine ⟨rfl, rfl, rfl, ?_, rfl, rfl, rfl⟩
+  simp only [BitVec.setWidth_eq_append (by decide : 1 ≤ $k)] <;> rfl
+
+theorem $t.cleared (s : $t.State) (i : $t.In) (clear : i.reset = 1#1) :
+    $core.view.sound $next.$receiver ∧ $t.budget $next = Credit.State.init $capacity := by
+  let o := ($t.cycleIn s i).out
+  have wiring := ($t.fifoWires s i).1
+  rw [clear] at wiring
+  have empty := $core.meets.cleared s.$receiver i.clk o.arrived o.forward_data o.dequeued
+  have regs :
+      let pins := $t.moore $next
+      pins.available = $cap ∧ pins.forward_valid = 0#1 ∧ pins.return_credit = 0#1 := by
+    rcases i with ⟨clk, reset, valid, data, take⟩
+    change reset = 1#1 at clear
+    subst reset
+    exact ⟨rfl, rfl, rfl⟩
+  obtain ⟨available, forward, returned⟩ := regs
+  refine ⟨?_, ?_⟩
+  · rw [wiring]
+    exact empty.1
+  · have count : $core.view.used $next.$receiver = 0#$k := by
+      rw [wiring]
+      exact empty.2
+    simp only [$t.budget, available, forward, returned, count]
+    rfl
+
+/-- Every arrival already owns a free receiver slot. The receiver datapath
+is used only through its checked count, readiness and release laws. -/
+theorem $t.edge (s : $t.State) (i : $t.In) (sound : $t.sound s) (active : i.reset = 0#1) :
+    let o := ($t.cycleIn s i).out
+    ($t.actions s i).Legal ($t.budget s) ∧
+      (o.arrived = 1#1 → o.can_receive = 1#1) ∧
+      o.released = o.dequeued ∧ $core.view.sound $next.$receiver ∧
+      $t.budget $next = ($t.budget s).step ($t.actions s i) := by
+  let o := ($t.cycleIn s i).out
+  obtain ⟨sent, arrived, dequeued, credits, forward, _, returned⟩ := $t.linkStep s i active
+  obtain ⟨stepWire, readyWire, validWire, releaseWire⟩ := $t.fifoWires s i
+  have inBounds := ($t.budget s).reserved_le_capacity sound.2
+  change o.forward_valid.toNat + $used.toNat ≤ $capacity at inBounds
+  have room (arrival : o.arrived = 1#1) : $used < $cap := by
+    have flight : o.forward_valid.toNat = 1 := by rw [← arrived, arrival]; rfl
+    apply BitVec.lt_def.mpr
+    change $used.toNat < $capacity
+    omega
+  have offer : o.result_valid = ~~~(BitVec.ofBool ($used == 0#$k)) := by
+    rw [validWire]
+    exact ($core.meets.outputValid $args sound.1).trans BitVec.or_zero
+  have retained (pop : o.dequeued = 1#1) : $used ≠ 0#$k := by
+    intro empty
+    rw [dequeued, offer, empty] at pop
+    simp at pop
+  have release : o.released = o.dequeued := by
+    rw [releaseWire, $core.creditRelease s.$receiver i.clk i.reset o.arrived
+      o.dequeued o.forward_data sound.1]
+    by_cases empty : $used = 0#$k
+    · have off := o.dequeued.eq_zero_or_eq_one.resolve_right (fun pop => retained pop empty)
+      simp [empty, off]
+    · rw [beq_eq_false_iff_ne.mpr empty]
+      exact BitVec.and_allOnes
+  have canSend : o.sent.toNat ≤ o.available.toNat := by
+    rcases o.sent.eq_zero_or_eq_one with zero | one
+    · rw [zero]; exact Nat.zero_le _
+    · have positive : o.available ≠ 0#$k := by
+        intro zero
+        rw [sent, zero] at one
+        simp at one
+      rw [one]
+      exact BitVec.toNat_pos_of_ne_zero positive
+  have canRelease : o.released.toNat ≤ $used.toNat := by
+    rw [release]
+    rcases o.dequeued.eq_zero_or_eq_one with zero | one
+    · rw [zero]; exact Nat.zero_le _
+    · rw [one]
+      exact BitVec.toNat_pos_of_ne_zero (retained one)
+  have actions : ($t.actions s i).Legal ($t.budget s) := by
+    refine ⟨canSend, ?_, canRelease, Nat.le_refl _⟩
+    change o.arrived.toNat ≤ o.forward_valid.toNat
+    rw [arrived] <;> exact Nat.le_refl _
+  have allowed : actionAllowed $cap $used false o.arrived o.dequeued :=
+    ⟨fun pushed => Or.inl (room pushed), fun popped => Or.inl (retained popped)⟩
+  have fifoStep : $core.view.Advances s.$receiver $next.$receiver o.arrived o.dequeued o.forward_data := by
+    rw [stepWire, active]
+    exact $core.meets.advance s.$receiver i.clk o.arrived o.forward_data o.dequeued sound.1 allowed
+  refine ⟨actions, ?_, release, fifoStep.1, ?_⟩
+  · intro arrival
+    have notFull : $used ≠ $cap := fun full =>
+      Nat.ne_of_lt (BitVec.lt_def.mp (room arrival)) (congrArg BitVec.toNat full)
+    rw [readyWire, $core.meets.canEnqueue $args sound.1, beq_eq_false_iff_ne.mpr notFull]
+    exact BitVec.allOnes_or
+  · have balance := usedAfter_balance (by decide : 0 < $k) allowed
+    rw [← fifoStep.2.1, ← release] at balance
+    have count :
+        ($core.view.used $next.$receiver).toNat =
+          $used.toNat - o.released.toNat + o.arrived.toNat := by omega
+    have debit : o.sent.setWidth $k ≤ o.available := BitVec.le_def.mpr (by
+      simpa only [BitVec.toNat_setWidth_of_le (by decide : 1 ≤ $k)] using canSend)
+    have budget := sound.2
+    change o.available.toNat + o.forward_valid.toNat + $used.toNat + o.return_credit.toNat =
+      $capacity at budget
+    have fits : o.available.toNat - o.sent.toNat + o.return_credit.toNat < 2 ^ $k := by omega
+    have countSender :
+        (o.available - o.sent.setWidth $k + o.return_credit.setWidth $k).toNat =
+          o.available.toNat - o.sent.toNat + o.return_credit.toNat := by
+      simp only [BitVec.toNat_add, BitVec.toNat_sub_of_le debit,
+        BitVec.toNat_setWidth_of_le (by decide : 1 ≤ $k), Nat.mod_eq_of_lt fits]
+    simp only [Credit.State.step, $t.actions, $t.budget]
+    change Credit.State.mk (($t.moore $next).available.toNat)
+        (($t.moore $next).forward_valid.toNat) ($core.view.used $next.$receiver).toNat
+        (($t.moore $next).return_credit.toNat) =
+      ⟨o.available.toNat - o.sent.toNat + o.return_credit.toNat,
+        o.forward_valid.toNat - o.arrived.toNat + o.sent.toNat,
+        $used.toNat - o.released.toNat + o.arrived.toNat,
+        o.return_credit.toNat - o.return_credit.toNat + o.released.toNat⟩
+    rw [credits, forward, returned, count, countSender, arrived, Nat.sub_self, Nat.zero_add,
+      Nat.sub_self, Nat.zero_add]
+
+theorem $t.soundAfterReset (s : $t.State) (start : $t.In) (inputs : List $t.In)
+    (clear : start.reset = 1#1) :
+    $t.sound ($t.runState ($t.stepIn s start) inputs) := by
+  have resetSound (s : $t.State) (i : $t.In) (clear : i.reset = 1#1) :
+      $t.sound ($t.stepIn s i) := by
+    obtain ⟨valid, budget⟩ := $t.cleared s i clear
+    exact ⟨valid, by rw [budget]; rfl⟩
+  apply Rohd.runState_invariant _ _ _ inputs _ (resetSound s start clear)
+  intro q i sound
+  rcases i.reset.eq_zero_or_eq_one with active | clear
+  · obtain ⟨legal, _, _, valid, step⟩ := $t.edge q i sound active
+    refine ⟨valid, ?_⟩
+    rw [step, Credit.State.step_total _ _ legal]
+    exact sound.2
+  · exact resetSound q i clear
+
+#kernel_checked $t.fifoWires
+#kernel_checked $t.linkStep
+#kernel_checked usedAfter_balance
+''';
+}
+
 ReadyValidInterface<Logic> _endpoint() =>
     ReadyValidInterface(Logic(name: 'd', width: _width));
 
@@ -666,6 +938,54 @@ void main() {
   tearDownAll(closeLeanSession);
   tearDown(Simulator.reset);
 
+  test('registered credit loop refines the budget under arbitrary stalls',
+      () async {
+    final clk = SimpleClockGenerator(10).clk;
+    final loop = _RegisteredCreditLoop(clk);
+    final model = await _model(loop, 'RegisteredCreditLoop');
+    final replay = await leanCosimTrace(model, clk, (cycle) {
+      model
+        ..driveInput('reset', cycle < 2 ? LogicValue.one : LogicValue.zero)
+        ..driveInput('request_valid', LogicValue.one)
+        ..driveInput(
+            'request_data', LogicValue.ofInt(cycle % (1 << _width), _width))
+        ..driveInput('take',
+            cycle == 8 || cycle >= 12 ? LogicValue.one : LogicValue.zero);
+    }, cycles: 20);
+    expectSystemVerilogAgrees(model, clk: clk);
+    await (LeanChecks()
+          ..add(
+            model,
+            '''
+${_fifoCertificate(model, loop.receiver)}
+${_fifoSlotRelease(model, loop.receiver)}
+${_creditLoopView(model, loop.receiver)}
+${_creditLoopProof(model, loop.receiver)}
+$replay
+''',
+            imports: const ['RohdHcl.Spec.Fifo', 'RohdHcl.Spec.Credit'],
+            opens: _opens,
+          ))
+        .run();
+  });
+
+  test('registered credit loop rejects a duplicated return after reset',
+      () async {
+    final loop = _RegisteredCreditLoop(Logic(), duplicateReturn: true);
+    final model = await _model(loop, 'RegisteredCreditLoopDuplicateReturn');
+    await (LeanChecks()
+          ..add(
+            model,
+            '''
+${_fifoCertificate(model, loop.receiver)}
+${_creditLoopView(model, loop.receiver)}
+''',
+            imports: const ['RohdHcl.Spec.Fifo', 'RohdHcl.Spec.Credit'],
+            opens: _opens,
+          ))
+        .expectRejected('is false');
+  });
+
   test('a generated ring and register conserve the composed stream', () async {
     final cascade = _RingRegisterCascade();
     final model = await _model(cascade, 'RingRegisterCascade');
@@ -697,26 +1017,18 @@ ${_cascadeProof(model, cascade)}
           ring,
           '''
 ${_fifoCertificate(ring, fifo)}
-
-theorem $core.creditRelease (s : $core.State) (clk write read : BitVec 1)
-    (data : BitVec $_width) (sound : $core.view.sound s) :
-    ($core.cycle s clk 0#1 write data read).out.slotReleased =
-      read &&& ~~~(BitVec.ofBool ($core.view.used s == 0#1)) := by
-  have empty : ($core.moore s).empty = BitVec.ofBool ($core.view.used s == 0#1) :=
-    $core.meets.empty s sound
-  change read &&& ~~~($core.moore s).empty = _
-  rw [empty]
+${_fifoSlotRelease(ring, fifo)}
 
 theorem $core.emptyBypassDoesNotReturnCredit (s : $core.State) (clk : BitVec 1)
     (data : BitVec $_width) (sound : $core.view.sound s) (empty : $core.view.used s = 0#1) :
     ($core.cycle s clk 0#1 1#1 data 1#1).out.slotReleased = 0#1 := by
-  rw [$core.creditRelease s clk 1#1 1#1 data sound, empty]
+  rw [$core.creditRelease s clk 0#1 1#1 1#1 data sound, empty]
   rfl
 
 theorem $core.fullReplacementReleasesOneCredit (s : $core.State) (clk : BitVec 1)
     (data : BitVec $_width) (sound : $core.view.sound s) (full : $core.view.used s = 1#1) :
     ($core.cycle s clk 0#1 1#1 data 1#1).out.slotReleased = 1#1 := by
-  rw [$core.creditRelease s clk 1#1 1#1 data sound, full]
+  rw [$core.creditRelease s clk 0#1 1#1 1#1 data sound, full]
   rfl
 
 #kernel_checked RohdHcl.Spec.Credit.State.run_from_init
