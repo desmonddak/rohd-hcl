@@ -3,7 +3,7 @@
 Development plan; use the [component guide](../README.md) for lasting usage
 documentation and [contribution guidance](../../CONTRIBUTING.md) for workflow.
 
-**Status:** Merged into `main` with P03 and P05 in #355. The write-coalescing follow-up merged in [intel/rohd-hcl#362](https://github.com/intel/rohd-hcl/pull/362), action crossbar and switch cores in #363, and the compatible `ReadyValidTensorTileMulticast` alias in #364.
+**Status:** Merged into `main` with P03 and P05 in #355. The write-coalescing follow-up merged in [intel/rohd-hcl#362](https://github.com/intel/rohd-hcl/pull/362), action crossbar and switch cores in #363, and the `ReadyValidTensorTileMulticast` shell in #364.
 
 Use this family when a producer and consumer share a clock and the producer
 must be backpressured by the consumer. P00 provides the base Ready/Valid
@@ -64,7 +64,7 @@ The partition is the authoritative ownership inventory. This table lists the cur
 | `flow_control/ready-valid/stacks` | `ReadyValidLifo`, `ReadyValidRamLifo` |
 | `flow_control/storage` | `Lifo` |
 | `flow_control/ready-valid/transport` | `ValidOnlyDelay` |
-| `inference/routing` | `ReadyValidTensorTileMulticast` (alias of `TensorTileMulticast`), `ReadyValidTensorTileTranspose` |
+| `inference/routing` | `ReadyValidTensorTileMulticast`, `ReadyValidTensorTileTranspose` |
 | `memory/access` | `InOrderWriteCoalescingBuffer`, `ReadyValidInOrderWriteCoalescingBuffer` |
 
 ## Updating This Plan

@@ -14,7 +14,7 @@ rather than duplicating the generic associative lookup model. Key boundaries are
 
 - A memory core keeps the plain name and its shell is named for its protocol.
   `MemoryIndexAllocator`, `FreeIndexQueue`, `MemoryPortArbiter`,
-  `SramScanAssociativeMemory`, `AssociativeInvalidator`, and
+  `SynchronousScanAssociativeMemory`, `AssociativeInvalidator`, and
   `KvCacheBlockTable` are protocol-neutral action cores, and P03 carries the
   `ReadyValid…` shell of each. The shells attach their boundaries with the
   ready/valid attachment policies; see the
@@ -116,12 +116,12 @@ The partition is the authoritative ownership inventory. This table lists the cur
 
 | Source subfamily | Module types |
 | --- | --- |
-| `memory/access` | `BankAddressMapper`, `IndexedMemoryWriteBypass`, `MemoryBankAdmission`, `MemoryFrontBuffer`, `MemoryPortArbiter`, `OutstandingRequestLimiter`, `ReadyValidMemoryPortArbiter`, `ReadResponseBuffer`, `ReadResponseTracker` |
+| `memory/access` | `BankAddressMapper`, `IndexedMemoryWriteBypass`, `MemoryBankAdmission`, `MemoryReadResponseBuffer`, `MemoryPortArbiter`, `OutstandingRequestLimiter`, `ReadyValidMemoryPortArbiter`, `SingleEntryMemoryReadResponseBuffer`, `ReadResponseTracker`, `SubwordAccess` |
 | `memory/allocation` | `FreeIndexQueue`, `MemoryIndexAllocator`, `ReadyValidFreeIndexQueue`, `ReadyValidMemoryIndexAllocator` |
-| `memory/associative` | `AssociativeInvalidator`, `ExternalAssociativeMemory`, `ReadyValidAssociativeInvalidator`, `ReadyValidAssociativeMemory`, `ReadyValidSramScanAssociativeMemory`, `SramScanAssociativeMemory`, `SynchronousParallelAssociativeMemory` |
+| `memory/associative` | `AssociativeInvalidator`, `ExternalAssociativeMemory`, `ReadyValidAssociativeInvalidator`, `ReadyValidAssociativeMemory`, `ReadyValidSynchronousScanAssociativeMemory`, `SynchronousScanAssociativeMemory`, `SynchronousParallelAssociativeMemory` |
 | `memory/associative` (P00 baseline) | `AssociativeMatchSelector` |
 | `flow_control/control` | `InFlightWindowCore` |
-| `memory/cache` | `CacheMissRefillTable`, `HeadMetadataCache`, `KvCacheBlockTable`, `NonblockingCache`, `ReadyValidKvCacheBlockTable`, `SetAssociativeCacheSidecars` |
+| `memory/cache` | `CacheMissRefillTable`, `HeadMetadataCache`, `KvCacheBlockTable`, `NonblockingCache`, `ReadThroughCache`, `ReadyValidKvCacheBlockTable`, `SetAssociativeCacheSidecars` |
 | `memory/contracts` | `SynchronousMemory`, `SynchronousRegisterFile` |
 | `memory/csr` | `CsrBlockModel` (constructed through `CsrBlockBinding`) |
 | `memory/sequential` | `CircularWindowPayloadMemory`, `SlidingWindow`, `TappedDelayLine` |

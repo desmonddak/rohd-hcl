@@ -71,7 +71,7 @@ specific use case and are not claims of missing functionality.
 
 ## Component catalog
 
-The partition distinguishes 40 merged module assignments from four planned
+The partition distinguishes 41 merged module assignments from four planned
 entries. Components below are merged unless marked planned.
 
 | Source subfamily | Module types |
@@ -85,7 +85,7 @@ entries. Components below are merged unless marked planned.
 | `interconnect/request-response` | `RequestResponseRouter`, `ReadyValidRequestResponseRouter`, `RequestResponseFabric`, `ReadyValidRequestResponseFabric` |
 | `interconnect/switching` | `VirtualOutputQueueSwitch`, `ReadyValidCountedSpeedupSwitch`, `ReadyValidVirtualOutputQueueSwitch` |
 | `interfaces/amba` | `ApbParityGenerator`, `ApbParityChecker` |
-| `interfaces/amba/endpoints` | `ApbCompleter`, `ApbCsrCompleter` |
+| `interfaces/amba/endpoints` | `ApbAddressDecoder`, `ApbCompleter`, `ApbCsrCompleter` |
 | `interfaces/spi/endpoints` | `SpiMain`, `SpiSub` |
 | `interfaces/configuration` | Planned `SerialConfigurationNetwork` |
 

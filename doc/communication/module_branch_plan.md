@@ -13,7 +13,7 @@ This keeps a branch reviewable without separating a component from the
 contracts required to use it.
 
 The [module branch partition](./module_branch_partition.csv) is the
-authoritative row-level inventory. It contains 536 assigned module rows,
+authoritative row-level inventory. It contains 539 assigned module rows,
 19 shared-scope records, and two deferred module rows. Family assignments
 include existing baseline components; they are not counts of new introductions.
 The [family development plans](../families/README.md) track delivery scope and
@@ -21,7 +21,7 @@ link to permanent topic documentation.
 
 ## Current checkpoint
 
-This comparison uses `origin/main` at `754f3bfc7`. P00–P09 are delivered,
+This comparison uses `upstream/main` at `92975190ca`. P00–P09 are delivered,
 including P07 error control from
 [intel/rohd-hcl#360](https://github.com/intel/rohd-hcl/pull/360) and the P04
 write-coalescing core and ready/valid shell from
@@ -36,11 +36,11 @@ is complete in the merged P03/P08 baseline, not an outstanding branch.
 
 | Status | Module rows | Scope |
 | --- | ---: | --- |
-| Merged baseline | 532 | Assigned module rows from P00–P09, including the P03–P05 follow-ups and P09 delivery |
+| Merged baseline | 535 | Assigned module rows from P00–P09, including the P03–P05 follow-ups and P09 delivery |
 | Planned, no implementation of the named module | 4 | Four P09 topology/configuration entries |
 | Deferred, unassigned | 2 | [8b/10b encoder and decoder](#deferred-inventory) |
 
-The first two rows total the 536 assigned module rows. Shared-scope records,
+The first two rows total the 539 assigned module rows. Shared-scope records,
 including verification and integration work, are counted separately.
 
 ## Remaining work
@@ -169,7 +169,7 @@ regression, and export updates.
 | Owner | Implemented follow-up | Contract and qualification |
 | --- | --- | --- |
 | P03 | `HashTableCamModel` | A Dart placement reference with bounded cyclic probing, stable slot indices, and explicit insertion rejection without eviction. Unlike the historical hash-map implementation, a probe window can fail even when there are free slots elsewhere. It is not a port-compatible substitute for `AssociativeModel` or an external CAM macro. |
-| P04 | `ReadyValidTensorTileMulticast` | A public alias of the existing `TensorTileMulticast` shell; the original spelling, RTL, and `TensorTileMulticastCore` remain unchanged. The nested Icarus test exercises the alias. |
+| P04 | `ReadyValidTensorTileMulticast` | A ready/valid shell over the `TensorTileMulticast` action core. `TensorTileMulticastCore` remains a deprecated alias of the core. The nested Icarus test exercises the shell. |
 | P05 | `CreditCarrySaveMultiplier` | One request credit reserves a complete operand-pair slot and returns at dispatch. A distinct product link debits receiver slots. Connected endpoints check credit conservation, same-cycle policies, stalled output, and coordinated reset. |
 
 The same merge delivered experimental `NonblockingCache` and
@@ -281,14 +281,14 @@ after delivery. See [what remains](#remaining-work) for active branch scope.
 | 00 | `P00` | `main` | Merged foundation | 0 | 12 | ROHD baseline | [P00](../families/p00-foundation.md) |
 | 01 | `P01` | `main` (merged compute) | Arithmetic, binary math, bit operations, encodings, and clocking | 112 | 1 | `P00` | [Compute primitives](../families/p01-compute-primitives.md) |
 | 02 | `P02` | `main` (merged inference) | Inference engines plus the storage, Ready/Valid, and dataflow closure required to use them | 43 | 0 | `P00`, `P01` | [Inference foundation](../families/p02-inference.md) |
-| 03 | `P03` | `main` (merged memory) | Remaining memory, storage, associative state, CSR, and software models | 40 | 4 | `P00`, `P01`, `P02`; `P04` and `P08` for nonblocking cache | [Memory and storage](../families/p03-memory-models.md) |
+| 03 | `P03` | `main` (merged memory) | Remaining memory, storage, associative state, CSR, and software models | 42 | 4 | `P00`, `P01`, `P02`; `P04` and `P08` for nonblocking cache | [Memory and storage](../families/p03-memory-models.md) |
 | 04 | `P04` | `main` (merged ready/valid) | Remaining Ready/Valid buffers, queues, routing, adapters, arbitration, and control | 54 | 1 | `P00`, `P01`, `P02`, `P03`; `P07` for write coalescing | [Ready/Valid](../families/p04-ready-valid.md) |
 | 05 | `P05` | `main` (merged credit) | Credit accounting, conversion, queues, routing, and CDC | 29 | 0 | `P00`, `P01`, `P02`, `P03`, `P04` | [Credit transport](../families/p05-credit-transport.md) |
 | 06 | `P06` | `main` (merged dataflow) | Remaining layout, ordering, selection, reduction, and serialization | 40 | 0 | `P00`, `P01`, `P02`, `P03`, `P04`, `P05` | [Dataflow](../families/p06-dataflow.md) |
 | 07 | `P07` | `main` (merged error control) | Protection, CRC, BCH, LDPC, Reed-Solomon, and protected memory | 72 | 0 | `P00`, `P01`, `P02`, `P03`, `P04`, `P06` | [Error control](../families/p07-error-control.md) |
 | 08 | `P08` | `main` (merged tagged flow) | Tagged allocation, completion, memory, recovery, scheduling, and state | 102 | 1 | `P00`, `P01`, `P02`, `P03`, `P04`, `P06` | [Tagged flow](../families/p08-tagged-flow.md) |
-| 09 | `P09` | `main` (merged verification and fabric); four planned candidates | AMBA/SPI endpoints, routers, and switches | 44 | 0 | `P00`, `P01`, `P02`, `P03`, `P04`, `P05`, `P08`; `P07` for APB5 parity | [Interfaces and interconnect](../families/p09-interfaces-interconnect.md) |
-| | | | **Assigned total** | **536** | **19** | | |
+| 09 | `P09` | `main` (merged verification and fabric); four planned candidates | AMBA/SPI endpoints, routers, and switches | 45 | 0 | `P00`, `P01`, `P02`, `P03`, `P04`, `P05`, `P08`; `P07` for APB5 parity | [Interfaces and interconnect](../families/p09-interfaces-interconnect.md) |
+| | | | **Assigned total** | **539** | **19** | | |
 
 ## P04 and P05 combined delivery
 
@@ -319,7 +319,7 @@ ones, and this branch uses the current names:
 | `MemoryIndexAllocatorCore`, `FreeIndexQueueCore`, `MemoryPortArbiterCore` | `MemoryIndexAllocator`, `FreeIndexQueue`, `MemoryPortArbiter` |
 | `MemoryIndexAllocator`, `FreeIndexQueue`, `MemoryPortArbiter` (shells) | `ReadyValidMemoryIndexAllocator`, `ReadyValidFreeIndexQueue`, `ReadyValidMemoryPortArbiter` |
 | `IndexAllocatorCore`, `IndexAllocator` | `IndexAllocator`, `ReadyValidIndexAllocator` |
-| `SramScanAssociativeMemoryCore`, `SramScanAssociativeMemory` (shell) | `SramScanAssociativeMemory`, `ReadyValidSramScanAssociativeMemory` |
+| `SramScanAssociativeMemoryCore`, `SramScanAssociativeMemory` (shell) | `SynchronousScanAssociativeMemory`, `ReadyValidSynchronousScanAssociativeMemory` |
 | `KvCacheBlockTableCore`, `KvCacheBlockTable` (shell, `inference/`) | `KvCacheBlockTable`, `ReadyValidKvCacheBlockTable` (`memory/cache/`) |
 
 `ReadyValidAssociativeMemory` and `ReadyValidAssociativeInvalidator` also move

@@ -18,13 +18,13 @@ For component selection and usage, start with the permanent
 | `main` | Merged foundation (P00) | 0 | 12 | [P00 foundation](./p00-foundation.md) |
 | `main` (P01) | Compute primitives | 112 | 1 | [P01](./p01-compute-primitives.md) |
 | `main` (P02) | Inference foundation | 43 | 0 | [P02](./p02-inference.md) |
-| `main` (P03) | Memory and storage | 40 | 4 | [P03](./p03-memory-models.md) |
+| `main` (P03) | Memory and storage | 42 | 4 | [P03](./p03-memory-models.md) |
 | `main` (P04) | Ready/Valid transport | 54 | 1 | [P04](./p04-ready-valid.md) |
 | `main` (P05) | Credit-controlled transport | 29 | 0 | [P05](./p05-credit-transport.md) |
 | `main` (P06) | Dataflow | 40 | 0 | [P06](./p06-dataflow.md) |
 | `main` (P07) | Error control | 72 | 0 | [P07](./p07-error-control.md) |
 | `main` (P08) | Tagged flow | 102 | 1 | [P08](./p08-tagged-flow.md) |
-| `main` (P09); four planned candidates | Interfaces and interconnect | 44 | 0 | [P09](./p09-interfaces-interconnect.md) |
+| `main` (P09); four planned candidates | Interfaces and interconnect | 45 | 0 | [P09](./p09-interfaces-interconnect.md) |
 
 P07 error control and the P09 verification baseline are summarized in the
 [delivery checkpoint](../communication/module_branch_plan.md#p07-and-p09-verification-delivery).
