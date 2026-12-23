@@ -300,6 +300,14 @@ bandwidth, not reduced end-to-end latency or sustained throughput under stalls.
   or bidirectional 1-D rings with optional `bubbleFlowControl` (requiring at
   least two free ring egress slots before local injection).
 
+The [topology traffic tests](../../test/flow_control/ready_valid/routing/noc_topologies_test.dart)
+exercise repeated all-to-all traffic on 3x2 XY and YX meshes, a 1x3 mesh, and
+five-node unidirectional and bidirectional rings. They check accepted and
+delivered words, per-source/destination ordering, and stable stalled offers
+under prolonged and intermittent endpoint backpressure. The 3x2 YX trace also
+replays known outputs against generated SystemVerilog in Icarus. These finite
+traces do not establish network-wide deadlock freedom for arbitrary traffic.
+
 ### Packetization, Width Conversion, and AXI4-Stream Bridges
 
 - `NocPacketizer` / `NocDepacketizer` (and their `ReadyValid*` shells) reuse
